@@ -25,17 +25,19 @@ def productivity_estimate(
     proven_sessions = int(scored.get("proven_sessions") or scored_sessions)
 
     components = {
-        "output": min(100, nodes_shipped * 4),
+        "output_evidence": _output_evidence_score(nodes_shipped),
         "ai_efficiency": max(0, min(100, average_score)),
-        "task_evidence": min(100, proven_sessions * 25),
         "quality_signal": _quality_signal(git, quality_data),
+        "maintainability": _maintainability_score(git, summary),
+        "task_evidence": min(100, proven_sessions * 20),
         "data_coverage": _coverage_score(proven_sessions, observed_sessions),
     }
     weights = {
-        "output": 0.35,
-        "ai_efficiency": 0.25,
-        "task_evidence": 0.20,
-        "quality_signal": 0.10,
+        "output_evidence": 0.20,
+        "ai_efficiency": 0.20,
+        "quality_signal": 0.25,
+        "maintainability": 0.15,
+        "task_evidence": 0.10,
         "data_coverage": 0.10,
     }
     score = round(sum(components[key] * weights[key] for key in weights))
@@ -47,6 +49,46 @@ def productivity_estimate(
         "git": git,
         "quality": quality_data,
         "notes": _notes(summary, token_usage, git, quality_data),
+    }
+
+
+def workflow_analysis(
+    summary: dict[str, Any],
+    token_usage: dict[str, Any],
+    behavior: dict[str, Any],
+    quality: dict[str, Any],
+    git: dict[str, Any],
+) -> dict[str, Any]:
+    observed = token_usage.get("observed") or {}
+    scored = token_usage.get("scored") or {}
+    observed_sessions = int(observed.get("sessions") or summary.get("observed_sessions") or 0)
+    proven_sessions = int(scored.get("proven_sessions") or summary.get("scored_sessions") or 0)
+    observed_tokens = int(observed.get("total_tokens") or summary.get("observed_total_tokens") or 0)
+    proven_tokens = int(scored.get("proven_tokens") or summary.get("total_tokens") or 0)
+
+    metrics = {
+        "evidence_coverage": _coverage_score(proven_sessions, observed_sessions),
+        "validated_work": _quality_signal(git, quality),
+        "rework_control": max(0, min(100, round(100 - float(summary.get("average_churn") or 0) * 25))),
+        "workflow_focus": _workflow_focus_score(float(behavior.get("build_ratio") or 0), observed_sessions),
+        "reviewability": _reviewability_score(git),
+        "token_signal": round((proven_tokens / observed_tokens) * 100) if observed_tokens else 0,
+    }
+    weights = {
+        "evidence_coverage": 0.18,
+        "validated_work": 0.24,
+        "rework_control": 0.18,
+        "workflow_focus": 0.12,
+        "reviewability": 0.16,
+        "token_signal": 0.12,
+    }
+    score = round(sum(metrics[key] * weights[key] for key in weights))
+    return {
+        "score": score,
+        "confidence": _workflow_confidence(metrics, observed_sessions),
+        "metrics": metrics,
+        "weights": weights,
+        "insights": _workflow_insights(metrics, summary, token_usage, quality, git),
     }
 
 
@@ -86,6 +128,14 @@ def _coverage_score(proven_sessions: int, observed_sessions: int) -> int:
     return round((proven_sessions / observed_sessions) * 100)
 
 
+def _output_evidence_score(nodes_shipped: int) -> int:
+    if nodes_shipped <= 0:
+        return 0
+    if nodes_shipped <= 15:
+        return min(100, nodes_shipped * 5)
+    return min(100, round(75 + (nodes_shipped - 15) ** 0.5 * 5))
+
+
 def _quality_signal(git: dict[str, Any], quality: dict[str, Any]) -> int:
     latest = quality.get("latest") or []
     if latest:
@@ -102,6 +152,102 @@ def _quality_signal(git: dict[str, Any], quality: dict[str, Any]) -> int:
     if int(git.get("source_files") or 0) > 0:
         return 40
     return 20
+
+
+def _maintainability_score(git: dict[str, Any], summary: dict[str, Any]) -> int:
+    score = 78
+    changed_files = int(git.get("changed_files") or 0)
+    insertions = int(git.get("insertions") or 0)
+    deletions = int(git.get("deletions") or 0)
+    churn = float(summary.get("average_churn") or 0)
+
+    if churn > 2:
+        score -= 25
+    elif churn > 0:
+        score -= round(min(18, churn * 8))
+
+    if changed_files > 30:
+        score -= 22
+    elif changed_files > 12:
+        score -= 12
+
+    total_lines = insertions + deletions
+    if total_lines > 2500:
+        score -= 18
+    elif total_lines > 900:
+        score -= 10
+
+    if insertions > 0 and deletions / insertions > 1.5:
+        score += 5
+    if int(git.get("test_files") or 0) > 0:
+        score += 7
+
+    return max(0, min(100, score))
+
+
+def _workflow_focus_score(build_ratio: float, observed_sessions: int) -> int:
+    if observed_sessions <= 0:
+        return 0
+    if build_ratio <= 0:
+        return 20
+    return max(0, min(100, round(100 - abs(build_ratio - 65) * 1.2)))
+
+
+def _reviewability_score(git: dict[str, Any]) -> int:
+    changed_files = int(git.get("changed_files") or 0)
+    total_lines = int(git.get("insertions") or 0) + int(git.get("deletions") or 0)
+    score = 90
+    if changed_files > 30:
+        score -= 35
+    elif changed_files > 15:
+        score -= 22
+    elif changed_files > 8:
+        score -= 10
+    if total_lines > 2500:
+        score -= 28
+    elif total_lines > 1000:
+        score -= 18
+    elif total_lines > 400:
+        score -= 8
+    if int(git.get("test_files") or 0) > 0:
+        score += 6
+    return max(0, min(100, score))
+
+
+def _workflow_confidence(metrics: dict[str, int], observed_sessions: int) -> str:
+    if observed_sessions <= 0:
+        return "none"
+    if metrics["evidence_coverage"] >= 60 and metrics["validated_work"] >= 80:
+        return "high"
+    if metrics["evidence_coverage"] >= 20 and metrics["validated_work"] >= 55:
+        return "medium"
+    return "low"
+
+
+def _workflow_insights(
+    metrics: dict[str, int],
+    summary: dict[str, Any],
+    token_usage: dict[str, Any],
+    quality: dict[str, Any],
+    git: dict[str, Any],
+) -> list[str]:
+    insights: list[str] = []
+    if metrics["evidence_coverage"] < 20:
+        insights.append("Most sessions lack graph-backed output evidence; keep scoring windows tighter or ingest richer logs.")
+    if metrics["validated_work"] < 70:
+        insights.append("Validation signal is weak; record tests, lint, or type checks after AI coding sessions.")
+    if metrics["reviewability"] < 65:
+        insights.append("Current changes are broad; smaller reviewable batches would improve trust.")
+    if metrics["rework_control"] < 70:
+        insights.append("Repeated same-scope churn is visible; stabilize requirements before spending more tokens.")
+    if metrics["token_signal"] < 20 and int((token_usage.get("observed") or {}).get("total_tokens") or 0) > 0:
+        insights.append("A large share of observed tokens is not tied to validated graph evidence yet.")
+    if int(quality.get("passed") or 0) > 0 and int(git.get("test_files") or 0) > 0:
+        insights.append("Quality evidence is stronger because tests changed and recorded checks passed.")
+    if not insights:
+        insights.append("Workflow signals look balanced: evidence, validation, churn, and reviewability are aligned.")
+    return insights[:4]
+
 
 
 def _confidence(proven_sessions: int, observed_sessions: int, nodes_shipped: int) -> str:
@@ -129,6 +275,7 @@ def _notes(
         notes.append("No changed test files detected, so quality confidence is limited.")
     if int(quality.get("failed") or 0) > 0:
         notes.append("Some recorded quality checks failed.")
+    notes.append("Graph output is treated as evidence, not proof of quality; quality and maintainability gates affect trust.")
     notes.append("This is an estimate, not a performance review metric.")
     return notes
 

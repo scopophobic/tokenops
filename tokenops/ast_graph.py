@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -33,15 +34,31 @@ def snapshot_codebase(project_path: Path) -> list[dict[str, Any]]:
     return nodes
 
 
+def snapshot_python_codebase(project_path: Path) -> list[dict[str, Any]]:
+    nodes: list[dict[str, Any]] = []
+    for path in sorted(project_path.rglob("*.py")):
+        if _skip(path):
+            continue
+        nodes.extend(parse_python_file(project_path, path))
+    return nodes
+
+
 def parse_python_file(project_path: Path, path: Path) -> list[dict[str, Any]]:
     rel = str(path.relative_to(project_path))
     try:
         source = path.read_text(encoding="utf-8")
-        tree = ast.parse(source, filename=rel)
     except (SyntaxError, UnicodeDecodeError):
         return []
+    return parse_python_source(rel, source)
 
-    nodes = [_node("module", rel, path.stem, 1, _hash_text(ast.dump(tree, include_attributes=False)))]
+
+def parse_python_source(rel: str, source: str) -> list[dict[str, Any]]:
+    try:
+        tree = ast.parse(source, filename=rel)
+    except SyntaxError:
+        return []
+
+    nodes = [_node("module", rel, Path(rel).stem, 1, _hash_text(ast.dump(tree, include_attributes=False)))]
     for item in ast.walk(tree):
         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
             node_type = "api_endpoint" if _is_api_endpoint(item) else "function"
@@ -49,6 +66,41 @@ def parse_python_file(project_path: Path, path: Path) -> list[dict[str, Any]]:
         elif isinstance(item, ast.ClassDef):
             node_type = "interface" if _is_interface(item) else "class"
             nodes.append(_node(node_type, rel, item.name, item.lineno, _hash_ast(item)))
+    return nodes
+
+
+def snapshot_git_head(project_path: Path) -> list[dict[str, Any]]:
+    try:
+        files = subprocess.run(
+            ["git", "ls-files", "*.py"],
+            cwd=project_path,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if files.returncode != 0:
+        return []
+
+    nodes: list[dict[str, Any]] = []
+    for rel in [line.strip() for line in files.stdout.splitlines() if line.strip()]:
+        try:
+            blob = subprocess.run(
+                ["git", "show", f"HEAD:{rel}"],
+                cwd=project_path,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if blob.returncode == 0:
+            nodes.extend(parse_python_source(rel, blob.stdout))
     return nodes
 
 

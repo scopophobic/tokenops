@@ -445,6 +445,11 @@ def score_unscored(project_path: Path, db_path: Path) -> int:
             before_snapshot_id, before = db.latest_snapshot(con)
         after = ast_graph.snapshot_codebase(project_path)
         _, changed_nodes = ast_graph.weighted_delta(before, after)
+        if not changed_nodes:
+            git_head = ast_graph.snapshot_git_head(project_path)
+            if git_head:
+                python_after = ast_graph.snapshot_python_codebase(project_path)
+                _, changed_nodes = ast_graph.weighted_delta(git_head, python_after)
         snapshot_id = _snapshot_id("score")
         db.insert_nodes(con, snapshot_id, after, project_path=project_path, reason="score")
 
@@ -453,7 +458,8 @@ def score_unscored(project_path: Path, db_path: Path) -> int:
         for session in sessions:
             change = assigned_changes.get(int(session["id"]), {"weight": 0, "count": 0})
             delta = change["weight"]
-            score = score_session(session, delta, recent)
+            attribution = "matched" if int(change.get("matched") or 0) else "fallback" if int(change.get("fallback") or 0) else None
+            score = score_session(session, delta, recent, changed_node_count=change.get("count"), attribution=attribution)
             score["before_snapshot_id"] = before_snapshot_id
             score["after_snapshot_id"] = snapshot_id
             score["new_node_count"] = change["count"]

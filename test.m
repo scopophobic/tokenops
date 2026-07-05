@@ -1,0 +1,2 @@
+This is a single, massively long sentence that I am typing out without hitting the enter key at all so that it wraps across multiple rows on the screen depending on how wide my Ghostty terminal window is set right now. It needs to span across at least two or three lines visually so that we can clearly test the difference between how standard movement and screen movement work in this setup.
+- [ ] This is a standard next line checklist item.

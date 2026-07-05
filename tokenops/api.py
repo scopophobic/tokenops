@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import html
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from .identity import current_identity
 from .llm import gemini_suggestions
 from .plan_status import codex_plan_status
 from .profile_export import build_profile_payload, export_profile, render_profile
-from .productivity import productivity_estimate
+from .productivity import git_signals, productivity_estimate, workflow_analysis
 from .providers import inspect_providers
 from .suggestions import build_suggestions, compute_badges
 
@@ -36,6 +37,14 @@ def create_app() -> FastAPI:
         if index_file.exists():
             return FileResponse(index_file, headers={"Cache-Control": "no-store"})
         return DASHBOARD_HTML
+
+    @app.get("/manual", response_class=HTMLResponse)
+    def manual() -> str:
+        return _render_markdown_page("TokenOps Manual", Path.cwd() / "USER_MANUAL.md")
+
+    @app.get("/demo-script", response_class=HTMLResponse)
+    def demo_script() -> str:
+        return _render_markdown_page("TokenOps Demo Script", Path.cwd() / "DEMO_SCRIPT.md")
 
     @app.get("/u/{username}", response_class=HTMLResponse)
     def public_profile(username: str) -> str:
@@ -79,6 +88,21 @@ def create_app() -> FastAPI:
                 project_path=cfg.project_path,
                 quality=db.quality_summary(connection),
             )
+
+    @app.get("/api/workflow")
+    def workflow() -> dict:
+        with con() as connection:
+            summary_data = db.summary(connection)
+            token_usage_data = db.token_usage_summary(connection)
+            behavior_data = db.behavior_summary(connection)
+            quality_data = db.quality_summary(connection)
+        return workflow_analysis(
+            summary_data,
+            token_usage_data,
+            behavior_data,
+            quality_data,
+            git_signals(cfg.project_path),
+        )
 
     @app.get("/api/quality")
     def quality() -> dict:
@@ -368,6 +392,34 @@ def _plan_usage_summary(token_usage: dict, daily: list[dict]) -> dict:
     summary["source"] = "local logs, Codex token_count status events, and Codex models_cache.json"
     summary["codex"] = codex_plan_status()
     return summary
+
+
+def _render_markdown_page(title: str, path: Path) -> str:
+    if not path.exists():
+        body = "Document not found."
+    else:
+        body = path.read_text(encoding="utf-8")
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{html.escape(title)}</title>
+  <style>
+    body {{ margin: 0; background: #eef2f5; color: #151922; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }}
+    main {{ max-width: 920px; margin: 0 auto; padding: 28px 18px 56px; }}
+    nav {{ display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 18px; }}
+    a {{ color: #1f5f98; text-decoration: none; font-weight: 700; }}
+    pre {{ white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #d8e0e8; border-radius: 8px; background: rgba(255,255,255,.86); padding: 18px; line-height: 1.55; }}
+  </style>
+</head>
+<body>
+  <main>
+    <nav><a href="/">TokenOps</a><span>{html.escape(title)}</span></nav>
+    <pre>{html.escape(body)}</pre>
+  </main>
+</body>
+</html>"""
 
 
 DASHBOARD_HTML = """<!doctype html>

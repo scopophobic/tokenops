@@ -1,0 +1,2 @@
+{"sessionId":"s1","timestamp":"2026-07-02T10:00:00Z","model":"claude-sonnet-4","prompt":"Add a hello function in app.py","usage":{"input_tokens":100,"output_tokens":50},"referencedFiles":["app.py"],"cwd":"/tmp/project"}
+{"sessionId":"s1","timestamp":"2026-07-02T10:02:00Z","model":"claude-sonnet-4","prompt":"Fix app.py hello behavior","usage":{"input_tokens":80,"output_tokens":20},"referencedFiles":["app.py"],"cwd":"/tmp/project"}

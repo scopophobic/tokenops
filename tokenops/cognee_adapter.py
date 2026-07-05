@@ -69,6 +69,17 @@ def status() -> dict[str, Any]:
         "available": is_available(),
         "mode": "cognee" if is_available() else "python-fallback",
         "cloud": cloud,
+        "role": "code graph intelligence",
+        "used_for": [
+            "normalizing files, functions, classes, interfaces, and API endpoints into graph nodes",
+            "comparing before and after graph snapshots to measure shipped code structure",
+            "attributing AI token spend to changed graph nodes for efficiency scoring",
+            "preparing a Cognee Cloud dataset for later graph publishing and recall workflows",
+        ],
+        "demo_line": (
+            "Cognee is the semantic graph layer behind TokenOps: it converts code into measurable "
+            "structure so AI usage can be judged by shipped graph output, not raw token volume."
+        ),
     }
 
 

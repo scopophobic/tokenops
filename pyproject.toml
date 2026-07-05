@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tokenops"
+version = "0.1.0"
+description = "Local-first AI coding efficiency metrics from agent logs and code changes."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.111",
+  "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+tokens = ["tiktoken>=0.7"]
+cognee = ["cognee"]
+
+[project.scripts]
+tokenops = "tokenops.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["tokenops*"]
+
+[tool.setuptools.package-data]
+tokenops = ["static_dashboard/**/*"]

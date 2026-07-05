@@ -79,7 +79,7 @@ Consecutive prompts touching the same AST node scope before moving on.
 │  │     fallback: tiktoken for count               │  │
 │  │                                                │  │
 │  │  3. Intent Extractor                           │  │
-│  │     Claude Haiku call → structured output      │  │
+│  │     Gemini Flash call → structured output      │  │
 │  │     {action, target, scope}                    │  │
 │  │                                                │  │
 │  │  4. Cognee AST Engine                          │  │
@@ -116,7 +116,7 @@ Consecutive prompts touching the same AST node scope before moving on.
 | Log parsing | Python + custom parser | ccusage-inspired, own the code |
 | Token fallback | `tiktoken` | Accurate, fully offline |
 | AST + knowledge graph | `cognee` | Core differentiator |
-| Intent extraction | Claude Haiku API | Cheap (~$0.001/call), fast |
+| Intent extraction | Gemini Flash API | Cheap, fast, good fit for dashboard-scale coaching |
 | Local DB | LanceDB (Cognee default) | Zero config |
 | Backend | FastAPI | Lightweight, fast to build |
 | Dashboard | React + Recharts | Charts out of the box |
@@ -257,7 +257,7 @@ If Day 3 goes badly, P0 alone is a shippable product. P1 makes it great. P2 make
 ### Day 3 — Efficiency Scoring + Intent Parser
 **Goal: Formula producing real, meaningful scores**
 
-- [ ] Intent extractor: Claude Haiku call with structured output prompt
+- [ ] Intent extractor: Gemini Flash call with structured output prompt
   ```
   Given this developer prompt, extract:
   { "action": "add|fix|refactor|explain", "target": "function or concept name", "scope": "file or module name" }

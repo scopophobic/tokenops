@@ -816,8 +816,8 @@ def _score_explanation(score: dict[str, Any]) -> str:
     if delta <= 0:
         return "No added or modified structural nodes were attributed to this session."
     if churn:
-        return f"{delta} weighted changed-node points over {tokens} tokens, adjusted for churn {churn}."
-    return f"{delta} weighted changed-node points over {tokens} tokens."
+        return f"{delta} weighted graph-evidence points over {tokens} tokens, risk-adjusted for churn {churn}."
+    return f"{delta} weighted graph-evidence points over {tokens} tokens, capped so larger code is not automatically better."
 
 
 def zero_score_reason(score: dict[str, Any]) -> str:
