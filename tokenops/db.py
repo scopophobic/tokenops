@@ -86,6 +86,17 @@ create table if not exists quality_checks (
   output text not null default '',
   created_at text not null default current_timestamp
 );
+
+create table if not exists waitlist (
+  id integer primary key autoincrement,
+  email text not null unique,
+  name text not null default '',
+  role text not null default '',
+  company_size text not null default '',
+  pain_point text not null default '',
+  source text not null default 'landing',
+  created_at text not null default current_timestamp
+);
 """
 
 
@@ -134,6 +145,49 @@ def insert_sessions(con: sqlite3.Connection, sessions: Iterable[dict[str, Any]])
         inserted += int(con.total_changes > before)
     con.commit()
     return inserted
+
+
+def insert_waitlist(con: sqlite3.Connection, entry: dict[str, Any]) -> dict[str, Any]:
+    email = str(entry.get("email") or "").strip().lower()
+    if "@" not in email or "." not in email:
+        raise ValueError("A valid email is required.")
+    payload = {
+        "email": email,
+        "name": str(entry.get("name") or "").strip()[:160],
+        "role": str(entry.get("role") or "").strip()[:120],
+        "company_size": str(entry.get("company_size") or "").strip()[:80],
+        "pain_point": str(entry.get("pain_point") or "").strip()[:1000],
+        "source": str(entry.get("source") or "landing").strip()[:80],
+    }
+    con.execute(
+        """
+        insert into waitlist (email, name, role, company_size, pain_point, source)
+        values (:email, :name, :role, :company_size, :pain_point, :source)
+        on conflict(email) do update set
+          name = excluded.name,
+          role = excluded.role,
+          company_size = excluded.company_size,
+          pain_point = excluded.pain_point,
+          source = excluded.source
+        """,
+        payload,
+    )
+    con.commit()
+    row = con.execute("select count(*) as count from waitlist").fetchone()
+    return {"ok": True, "email": email, "count": int(row["count"])}
+
+
+def waitlist_summary(con: sqlite3.Connection) -> dict[str, Any]:
+    total = con.execute("select count(*) as count from waitlist").fetchone()
+    recent = con.execute(
+        """
+        select email, name, role, company_size, source, created_at
+        from waitlist
+        order by created_at desc, id desc
+        limit 25
+        """
+    ).fetchall()
+    return {"count": int(total["count"]), "recent": [dict(row) for row in recent]}
 
 
 def latest_sessions(con: sqlite3.Connection, limit: int = 50) -> list[dict[str, Any]]:

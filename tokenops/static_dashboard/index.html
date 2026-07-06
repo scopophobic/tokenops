@@ -172,7 +172,7 @@
       return e("main", { className: "shell" },
         e("header", { className: "topbar" },
           e("div", { className: "brand" }, e("div", { className: "brandMark" }, "T"), e("div", null, e("h1", null, "TokenOps"), e("p", null, `${data.project?.name || "Local project"} · AI coding evidence and usage intelligence`))),
-          e("div", { className: "actions" }, e("span", { className: "pill" }, data.identity?.username ? `GitHub @${data.identity.username}${data.identity.verified ? " verified" : ""}` : "No account"), e("button", { onClick: () => window.open("/manual", "_blank") }, "Manual"), e("button", { onClick: () => window.open("/demo-script", "_blank") }, "Demo"), e("button", { onClick: () => exportProfile(username, setStatus) }, "Export"), e("button", { onClick: () => window.open(`/u/${encodeURIComponent(username)}`, "_blank") }, "Profile"))
+          e("div", { className: "actions" }, e("span", { className: "pill" }, data.identity?.username ? `GitHub @${data.identity.username}${data.identity.verified ? " verified" : ""}` : "No account"), e("button", { onClick: () => exportProfile(username, setStatus) }, "Export"), e("button", { onClick: () => window.open(`/u/${encodeURIComponent(username)}`, "_blank") }, "Profile"))
         ),
         e("nav", { className: "navTabs" }, ["Overview", "Usage", "Models", "Behavior", "Graph", "Quality", "Advanced"].map(name => e("a", { key: name, href: `#${name.toLowerCase()}` }, name))),
         e(CogneeSponsorRibbon, { cognee: data.cognee, graph: data.graph, summary: data.summary }),

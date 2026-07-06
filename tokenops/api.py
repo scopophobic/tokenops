@@ -5,7 +5,7 @@ import html
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Body, FastAPI
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -37,6 +37,27 @@ def create_app() -> FastAPI:
         if index_file.exists():
             return FileResponse(index_file, headers={"Cache-Control": "no-store"})
         return DASHBOARD_HTML
+
+    @app.get("/landing", response_class=HTMLResponse)
+    def landing() -> str:
+        return LANDING_HTML
+
+    @app.get("/waitlist", response_class=HTMLResponse)
+    def waitlist_page() -> str:
+        return LANDING_HTML
+
+    @app.post("/api/waitlist")
+    def waitlist_signup(payload: dict = Body(...)) -> dict:
+        with con() as connection:
+            try:
+                return db.insert_waitlist(connection, payload)
+            except ValueError as exc:
+                return {"ok": False, "error": str(exc)}
+
+    @app.get("/api/waitlist")
+    def waitlist_summary() -> dict:
+        with con() as connection:
+            return db.waitlist_summary(connection)
 
     @app.get("/manual", response_class=HTMLResponse)
     def manual() -> str:
@@ -418,6 +439,180 @@ def _render_markdown_page(title: str, path: Path) -> str:
     <nav><a href="/">TokenOps</a><span>{html.escape(title)}</span></nav>
     <pre>{html.escape(body)}</pre>
   </main>
+</body>
+</html>"""
+
+
+LANDING_HTML = """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TokenOps Waitlist</title>
+  <style>
+    :root {
+      --bg: #eef2f5;
+      --ink: #121822;
+      --muted: #5f6c7b;
+      --panel: rgba(255,255,255,.88);
+      --line: #d6e0e8;
+      --teal: #1f766f;
+      --teal-dark: #143f3b;
+      --blue: #2d63b3;
+      --coral: #c45d45;
+      --shadow: 0 22px 60px rgba(31,46,70,.14);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background:
+        linear-gradient(180deg, rgba(255,255,255,.88), rgba(238,242,245,.98)),
+        radial-gradient(circle at 12% 8%, rgba(31,118,111,.16), transparent 34%),
+        radial-gradient(circle at 88% 4%, rgba(196,93,69,.12), transparent 30%),
+        var(--bg);
+    }
+    a { color: inherit; text-decoration: none; }
+    .shell { width: min(1180px, calc(100vw - 28px)); margin: 0 auto; padding: 22px 0 56px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 34px; }
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 900; font-size: 19px; }
+    .mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; background: #16201f; color: #9ee2d8; box-shadow: var(--shadow); }
+    .nav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .pill, button, input, select, textarea { font: inherit; }
+    .pill { display: inline-flex; align-items: center; min-height: 36px; border: 1px solid var(--line); border-radius: 999px; background: rgba(255,255,255,.72); padding: 8px 12px; color: #334051; font-size: 14px; font-weight: 700; }
+    .hero { display: grid; grid-template-columns: minmax(0,1.08fr) minmax(340px,.92fr); gap: 22px; align-items: start; }
+    .eyebrow { display: inline-flex; align-items: center; gap: 8px; color: var(--teal-dark); border: 1px solid #bddbd5; background: #e5f2ef; border-radius: 999px; padding: 8px 12px; font-size: 13px; font-weight: 850; }
+    h1 { margin: 18px 0 0; font-size: clamp(42px, 7vw, 82px); line-height: .94; letter-spacing: 0; max-width: 820px; }
+    .lead { margin: 20px 0 0; color: var(--muted); font-size: clamp(18px, 2.2vw, 23px); line-height: 1.42; max-width: 760px; }
+    .heroActions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 24px; }
+    button, .button { border: 1px solid var(--line); border-radius: 8px; background: white; color: var(--ink); padding: 11px 14px; cursor: pointer; font-weight: 800; }
+    .primary { background: var(--teal-dark); border-color: var(--teal-dark); color: white; }
+    .panel { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: var(--shadow); }
+    .formCard { padding: 18px; }
+    .formCard h2, .section h2 { margin: 0; font-size: 22px; }
+    .formCard p, .section p { color: var(--muted); line-height: 1.48; }
+    form { display: grid; gap: 10px; margin-top: 14px; }
+    input, select, textarea { width: 100%; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,.86); color: var(--ink); padding: 11px 12px; }
+    textarea { min-height: 96px; resize: vertical; }
+    .status { min-height: 22px; color: var(--teal-dark); font-weight: 800; }
+    .grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-top: 22px; }
+    .card { padding: 17px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,.78); }
+    .card b { display: block; font-size: 18px; }
+    .card p { margin: 9px 0 0; color: var(--muted); line-height: 1.45; }
+    .section { margin-top: 32px; }
+    .split { display: grid; grid-template-columns: minmax(0,.95fr) minmax(0,1.05fr); gap: 12px; }
+    .metricGrid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+    .metric { padding: 14px; border-radius: 8px; border: 1px solid var(--line); background: #fbfcfd; }
+    .metric span { display: block; color: var(--muted); font-size: 12px; font-weight: 850; text-transform: uppercase; }
+    .metric strong { display: block; margin-top: 6px; font-size: 26px; }
+    footer { display: flex; justify-content: space-between; gap: 12px; margin-top: 34px; color: var(--muted); font-size: 13px; }
+    @media (max-width: 850px) { .hero, .grid, .split { grid-template-columns: 1fr; } h1 { font-size: 44px; } .topbar, footer { flex-direction: column; align-items: flex-start; } }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="/landing"><span class="mark">T</span><span>TokenOps</span></a>
+      <nav class="nav">
+        <a class="pill" href="#why">Why it matters</a>
+        <a class="pill" href="#waitlist">Join waitlist</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <div>
+        <span class="eyebrow">AI coding observability for real teams</span>
+        <h1>Know where AI tokens go. Prove what AI work shipped.</h1>
+        <p class="lead">TokenOps helps engineering teams measure AI coding usage across projects, models, and developers while giving developers an evidence-backed proof-of-work profile that is more honest than raw commit counts or token totals.</p>
+        <div class="heroActions">
+          <a class="button primary" href="#waitlist">Join the waitlist</a>
+          <a class="button" href="#why">See the pain point</a>
+        </div>
+      </div>
+      <aside class="panel formCard" id="waitlist">
+        <h2>Get early access</h2>
+        <p>Join the waitlist if your team needs AI usage visibility, model spend tracking, or credible proof of AI-assisted engineering work.</p>
+        <form id="waitlistForm">
+          <input name="email" type="email" placeholder="Work email" required>
+          <input name="name" placeholder="Name">
+          <select name="role">
+            <option value="">Role</option>
+            <option>Engineering leader</option>
+            <option>Developer</option>
+            <option>Founder</option>
+            <option>Product / operations</option>
+          </select>
+          <select name="company_size">
+            <option value="">Team size</option>
+            <option>Solo / indie</option>
+            <option>2-10 engineers</option>
+            <option>11-50 engineers</option>
+            <option>51+ engineers</option>
+          </select>
+          <textarea name="pain_point" placeholder="What is hardest to measure today? Token spend, model choice, proof of work, or workflow quality?"></textarea>
+          <button class="primary" type="submit">Request access</button>
+          <div class="status" id="formStatus"></div>
+        </form>
+      </aside>
+    </section>
+
+    <section class="grid" id="why">
+      <div class="card"><b>For organizations</b><p>See AI token usage by provider, model, day, month, and project folder. Stop guessing which tools and workflows are burning budget.</p></div>
+      <div class="card"><b>For developers</b><p>Build a proof-of-work trail that shows graph-backed output evidence, quality checks, reviewability, and confidence without exposing raw prompts or source code.</p></div>
+      <div class="card"><b>For AI governance</b><p>Make AI coding inspectable. TokenOps separates usage, evidence, quality, churn, and confidence instead of pretending more code means better work.</p></div>
+    </section>
+
+    <section class="section split">
+      <div class="panel formCard">
+        <h2>What TokenOps measures</h2>
+        <p>TokenOps connects local coding-agent logs to code graph snapshots and quality checks. The result is a practical workflow evidence layer for AI-assisted engineering.</p>
+        <div class="grid" style="grid-template-columns:1fr; margin-top:14px;">
+          <div class="card"><b>Token spend</b><p>Model, provider, project, daily/monthly usage, and Codex rate-limit windows.</p></div>
+          <div class="card"><b>Proof of work</b><p>Graph-backed evidence from changed files, functions, classes, endpoints, and interfaces.</p></div>
+          <div class="card"><b>Workflow quality</b><p>Validation, rework control, reviewability, evidence coverage, and confidence.</p></div>
+        </div>
+      </div>
+      <div class="panel formCard">
+        <h2>Powered by Cognee</h2>
+        <p>Cognee gives TokenOps the code intelligence layer. It turns a repo into graph-backed knowledge, letting TokenOps compare before/after snapshots and connect token usage to inspectable structural evidence.</p>
+        <div class="metricGrid">
+          <div class="metric"><span>Core problem</span><strong>Visibility</strong></div>
+          <div class="metric"><span>Core evidence</span><strong>Code graph</strong></div>
+          <div class="metric"><span>Org value</span><strong>Usage control</strong></div>
+          <div class="metric"><span>Dev value</span><strong>Proof of work</strong></div>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <span>Local-first. No raw source upload for core tracking.</span>
+      <span>Built for teams adopting Codex, Claude, OpenCode, and future AI coding agents.</span>
+    </footer>
+  </main>
+  <script>
+    const form = document.getElementById("waitlistForm");
+    const status = document.getElementById("formStatus");
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      status.textContent = "Submitting...";
+      const payload = Object.fromEntries(new FormData(form).entries());
+      payload.source = "landing";
+      try {
+        const response = await fetch("/api/waitlist", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await response.json();
+        if (!data.ok) throw new Error(data.error || "Signup failed");
+        status.textContent = `You are on the list. Current signups: ${data.count}.`;
+        form.reset();
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    });
+  </script>
 </body>
 </html>"""
 
