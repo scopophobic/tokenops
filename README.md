@@ -84,6 +84,17 @@ Print a terminal summary:
 tokenops summary
 ```
 
+Open the visual terminal dashboard (alias: `tokenops tui`):
+
+```bash
+tokenops terminal
+tokenops terminal --watch
+```
+
+The terminal view shows efficiency, evidence coverage, quality, rework control,
+model comparisons, and recent scored sessions. Scores are evidence-weighted
+signals with confidence—not absolute measures of developer productivity.
+
 Run and record local quality checks:
 
 ```bash
