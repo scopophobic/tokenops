@@ -28,9 +28,29 @@ from tokenops.profile_export import build_profile_payload, export_profile, rende
 from tokenops.productivity import productivity_estimate, workflow_analysis
 from tokenops.providers import inspect_providers
 from tokenops.scoring import assign_change_stats, assign_weighted_deltas, score_session
+from tokenops.terminal_dashboard import render as render_terminal_dashboard
 
 
 class TokenOpsTests(unittest.TestCase):
+    def test_terminal_dashboard_renders_core_evidence_without_color(self) -> None:
+        output = render_terminal_dashboard(
+            {
+                "project": "/tmp/project",
+                "summary": {"score": 72, "average_score": 68, "nodes_shipped": 9, "average_churn": 1},
+                "usage": {"observed": {"total_tokens": 12000, "sessions": 4}, "scored": {"proven_sessions": 3}},
+                "productivity": {"score": 64, "confidence": "medium"},
+                "quality": {"checks": 2, "passed": 2},
+                "models": [],
+                "scores": [{"provider": "codex", "score": 72, "weighted_delta": 9, "total_tokens": 12000}],
+            },
+            width=88,
+            color=False,
+        )
+        self.assertIn("AI ENGINEERING OBSERVATORY", output)
+        self.assertIn("EVIDENCE HEALTH", output)
+        self.assertIn("75%", output)
+        self.assertNotIn("\033[", output)
+
     def test_parse_claude_jsonl(self) -> None:
         events = logs.parse_jsonl_file(Path("tests/fixtures/claude.jsonl"))
         self.assertEqual(len(events), 2)
@@ -259,6 +279,8 @@ class TokenOpsTests(unittest.TestCase):
         score = score_session(session, 1, recent)
         self.assertEqual(score["semantic_churn"], 1)
         self.assertEqual(score["score"], 100)
+        self.assertIn("evidence_coverage", score)
+        self.assertIn("relevance_multiplier", score)
 
     def test_score_caps_bulk_output_and_marks_fallback_lower_confidence(self) -> None:
         session = {"id": 2, "total_tokens": 10_000, "referenced_files": [], "prompt_text": "Build feature"}
