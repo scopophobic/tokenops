@@ -449,3 +449,20 @@ Despite the limitations, this scoring model is useful because it is:
 - explicit about confidence and missing data
 
 The intent is not to declare an absolute truth about developer quality. The intent is to show whether AI coding sessions are producing durable structural output at a reasonable token cost.
+# Metric interpretation
+
+TokenOps scores are evidence-weighted engineering signals, not absolute
+measurements of developer productivity. Every newly scored session persists the
+following audit fields:
+
+- attribution method (`matched`, `fallback`, or `none`)
+- evidence coverage from 0–100
+- quality proxy multiplier
+- relevance multiplier
+- maintainability/rework multiplier
+- large-token-window pressure multiplier
+
+Evidence coverage measures whether TokenOps observed direct token counts,
+project cwd, referenced files, structural output, and a direct session-to-node
+match. It is deliberately separate from efficiency: incomplete evidence should
+lower confidence rather than silently imply poor performance.

@@ -8,6 +8,19 @@ version = "0.1.0"
 description = "Local-first AI coding efficiency metrics from agent logs and code changes."
 readme = "README.md"
 requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [{name = "TokenOps Contributors"}]
+keywords = ["ai", "developer-tools", "observability", "tokens", "cli"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Framework :: FastAPI",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+]
 dependencies = [
   "fastapi>=0.111",
   "uvicorn>=0.30",
@@ -19,6 +32,10 @@ cognee = ["cognee"]
 
 [project.scripts]
 tokenops = "tokenops.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/tokenops/tokenops"
+Issues = "https://github.com/tokenops/tokenops/issues"
 
 [tool.setuptools.packages.find]
 include = ["tokenops*"]
