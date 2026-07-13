@@ -60,6 +60,12 @@ create table if not exists scores (
   raw_efficiency real not null,
   score integer not null,
   confidence text not null,
+  attribution text not null default 'none',
+  evidence_coverage integer not null default 0,
+  quality_multiplier real not null default 1,
+  relevance_multiplier real not null default 1,
+  maintainability_multiplier real not null default 1,
+  token_pressure_multiplier real not null default 1,
   created_at text not null default current_timestamp,
   foreign key(session_row_id) references sessions(id)
 );
@@ -358,8 +364,10 @@ def insert_score(con: sqlite3.Connection, score: dict[str, Any]) -> None:
         """
         insert or replace into scores
         (session_row_id, before_snapshot_id, after_snapshot_id, new_node_count,
-         weighted_delta, semantic_churn, total_tokens, raw_efficiency, score, confidence)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         weighted_delta, semantic_churn, total_tokens, raw_efficiency, score, confidence,
+         attribution, evidence_coverage, quality_multiplier, relevance_multiplier,
+         maintainability_multiplier, token_pressure_multiplier)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             score["session_row_id"],
@@ -372,6 +380,12 @@ def insert_score(con: sqlite3.Connection, score: dict[str, Any]) -> None:
             score["raw_efficiency"],
             score["score"],
             score["confidence"],
+            score.get("attribution", "none"),
+            int(score.get("evidence_coverage") or 0),
+            float(score.get("quality_multiplier") or 1),
+            float(score.get("relevance_multiplier") or 1),
+            float(score.get("maintainability_multiplier") or 1),
+            float(score.get("token_pressure_multiplier") or 1),
         ),
     )
     con.commit()
@@ -530,6 +544,8 @@ def score_details(con: sqlite3.Connection, limit: int = 25, *, changed_only: boo
           sc.new_node_count,
           sc.semantic_churn,
           sc.confidence
+          , sc.attribution, sc.evidence_coverage, sc.quality_multiplier,
+          sc.relevance_multiplier, sc.maintainability_multiplier, sc.token_pressure_multiplier
         from scores sc join sessions s on s.id = sc.session_row_id
         {where}
         order by s.timestamp desc, s.id desc
@@ -914,6 +930,12 @@ def _migrate(con: sqlite3.Connection) -> None:
         "before_snapshot_id": "alter table scores add column before_snapshot_id text",
         "after_snapshot_id": "alter table scores add column after_snapshot_id text",
         "new_node_count": "alter table scores add column new_node_count integer not null default 0",
+        "attribution": "alter table scores add column attribution text not null default 'none'",
+        "evidence_coverage": "alter table scores add column evidence_coverage integer not null default 0",
+        "quality_multiplier": "alter table scores add column quality_multiplier real not null default 1",
+        "relevance_multiplier": "alter table scores add column relevance_multiplier real not null default 1",
+        "maintainability_multiplier": "alter table scores add column maintainability_multiplier real not null default 1",
+        "token_pressure_multiplier": "alter table scores add column token_pressure_multiplier real not null default 1",
     }
     for column, sql in migrations.items():
         if column not in score_columns:

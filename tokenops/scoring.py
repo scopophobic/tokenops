@@ -23,6 +23,7 @@ def score_session(
     token_pressure = _token_pressure_multiplier(total_tokens)
     adjusted = raw_efficiency * quality_proxy * relevance * maintainability * token_pressure
     score = min(100, round(adjusted * 100000))
+    evidence_coverage = _evidence_coverage(session, weighted_delta, attribution)
     return {
         "session_row_id": session["id"],
         "weighted_delta": weighted_delta,
@@ -31,7 +32,33 @@ def score_session(
         "raw_efficiency": raw_efficiency,
         "score": score,
         "confidence": _score_confidence(confidence, quality_proxy, relevance, maintainability),
+        "attribution": attribution or "none",
+        "evidence_coverage": evidence_coverage,
+        "quality_multiplier": quality_proxy,
+        "relevance_multiplier": relevance,
+        "maintainability_multiplier": maintainability,
+        "token_pressure_multiplier": token_pressure,
     }
+
+
+def _evidence_coverage(session: dict[str, Any], weighted_delta: int, attribution: str | None) -> int:
+    """How much direct evidence supports this score; separate from performance."""
+    points = 0
+    if int(session.get("total_tokens") or 0) > 0:
+        points += 25
+    if session.get("input_tokens") or session.get("output_tokens"):
+        points += 15
+    if session.get("cwd"):
+        points += 15
+    if session.get("referenced_files"):
+        points += 15
+    if weighted_delta > 0:
+        points += 15
+    if attribution == "matched":
+        points += 15
+    elif attribution == "fallback":
+        points += 5
+    return min(100, points)
 
 
 def assign_weighted_deltas(sessions: list[dict[str, Any]], new_nodes: list[dict[str, Any]]) -> dict[int, int]:

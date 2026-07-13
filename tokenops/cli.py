@@ -57,6 +57,10 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("score", help="Score unscored sessions once.")
     sub.add_parser("summary", help="Print local score summary.")
+    terminal = sub.add_parser("terminal", aliases=["tui"], help="Show the visual terminal dashboard.")
+    terminal.add_argument("--watch", action="store_true", help="Refresh until Ctrl-C.")
+    terminal.add_argument("--interval", type=float, default=3.0)
+    terminal.add_argument("--no-color", action="store_true")
     quality = sub.add_parser("quality", help="Run and record local quality checks.")
     quality.add_argument("--cmd", action="append", default=[], help="Quality command to run. Can be repeated.")
     sub.add_parser("providers", help="Show detected coding-agent log providers.")
@@ -202,6 +206,41 @@ def cmd_summary(args: argparse.Namespace) -> int:
     elif models or data["observed_sessions"]:
         print("Best Model: not enough shipped-node data yet")
     return 0
+
+
+def cmd_terminal(args: argparse.Namespace) -> int:
+    from .terminal_dashboard import render
+
+    cfg = read_config()
+    try:
+        while True:
+            with db.connect(cfg.db_path) as con:
+                summary = db.summary(con)
+                usage = db.token_usage_summary(con)
+                quality = db.quality_summary(con)
+                payload = {
+                    "project": cfg.project_path,
+                    "summary": summary,
+                    "usage": usage,
+                    "quality": quality,
+                    "models": db.model_summary(con),
+                    "scores": db.score_series(con),
+                    "productivity": productivity_estimate(
+                        summary,
+                        usage,
+                        db.intent_summary(con),
+                        project_path=cfg.project_path,
+                        quality=quality,
+                    ),
+                }
+            if args.watch:
+                print("\033[2J\033[H", end="")
+            print(render(payload, color=False if args.no_color else None))
+            if not args.watch:
+                return 0
+            time.sleep(max(0.5, args.interval))
+    except KeyboardInterrupt:
+        return 0
 
 
 def cmd_quality(args: argparse.Namespace) -> int:
@@ -503,6 +542,8 @@ COMMANDS = {
     "snapshot": cmd_snapshot,
     "score": cmd_score,
     "summary": cmd_summary,
+    "terminal": cmd_terminal,
+    "tui": cmd_terminal,
     "quality": cmd_quality,
     "login": cmd_login,
     "whoami": cmd_whoami,
