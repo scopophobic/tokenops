@@ -21,14 +21,18 @@ from tokenops.identity import (
 from tokenops.cli import _compact_number, cmd_summary, score_unscored, write_snapshot
 from tokenops.cognee_adapter import normalize_graph
 from tokenops.env import load_dotenv
+from tokenops.evidence import capture_repository
+from tokenops.insights import generate as generate_insights
 from tokenops.intent import extract_intent
 from tokenops.llm import gemini_intent, gemini_suggestions
+from tokenops.onboarding import inspect_project
 from tokenops.plan_status import codex_plan_status
 from tokenops.profile_export import build_profile_payload, export_profile, render_profile
 from tokenops.productivity import productivity_estimate, workflow_analysis
 from tokenops.providers import inspect_providers
 from tokenops.scoring import assign_change_stats, assign_weighted_deltas, score_session
 from tokenops.terminal_dashboard import render as render_terminal_dashboard
+from tokenops.work_units import group_sessions
 
 
 class TokenOpsTests(unittest.TestCase):
@@ -361,7 +365,7 @@ class TokenOpsTests(unittest.TestCase):
             },
         )
 
-    def test_assign_weighted_deltas_uses_prompt_and_latest_fallback(self) -> None:
+    def test_assign_weighted_deltas_uses_prompt_and_leaves_unmatched_change_unattributed(self) -> None:
         sessions = [
             {"id": 1, "referenced_files": [], "prompt_text": "Refactor auth_service.py"},
             {"id": 2, "referenced_files": [], "prompt_text": "General cleanup"},
@@ -370,7 +374,7 @@ class TokenOpsTests(unittest.TestCase):
             {"file_path": "auth_service.py", "name": "AuthService", "weight": 3},
             {"file_path": "unknown.py", "name": "helper", "weight": 1},
         ]
-        self.assertEqual(assign_weighted_deltas(sessions, new_nodes), {1: 3, 2: 1})
+        self.assertEqual(assign_weighted_deltas(sessions, new_nodes), {1: 3, 2: 0})
 
     def test_extract_intent_from_session(self) -> None:
         intent = extract_intent(
@@ -399,7 +403,8 @@ class TokenOpsTests(unittest.TestCase):
                 summary = db.summary(con)
                 self.assertEqual(summary["scored_sessions"], 1)
                 self.assertEqual(summary["total_tokens"], 150)
-                self.assertEqual(summary["observed_total_tokens"], 150)
+                self.assertEqual(summary["observed_total_tokens"], 250)
+                self.assertEqual(summary["tokens_without_structural_evidence"], 100)
                 series = db.score_series(con)
                 self.assertEqual(series[0]["model"], "claude-sonnet-4")
                 self.assertEqual(series[0]["before_snapshot_id"], "baseline:test")
@@ -784,10 +789,10 @@ class TokenOpsTests(unittest.TestCase):
                     cmd_summary(types.SimpleNamespace())
 
         lines = [call.args[0] for call in printed.call_args_list]
-        self.assertTrue(any(line.startswith("Productivity Estimate:") for line in lines))
+        self.assertTrue(any(line.startswith("Experimental Workflow Estimate:") for line in lines))
         self.assertIn("Scored Tokens: 0 (0)", lines)
         self.assertIn("Observed Tokens: 100 (100)", lines)
-        self.assertIn("Ignored Tokens: 100 (1 zero-node session(s))", lines)
+        self.assertIn("Tokens Without Structural Evidence: 100 (1 session(s))", lines)
         self.assertIn("Best Model: not enough shipped-node data yet", lines)
 
     def test_compact_number_formats_large_values(self) -> None:
@@ -943,6 +948,133 @@ class TokenOpsTests(unittest.TestCase):
         self.assertEqual(statuses["claude-code"].events, 2)
         self.assertEqual(statuses["codex"].events, 2)
         self.assertEqual(statuses["codex"].matched_events, 2)
+
+    def test_projects_isolate_sessions_metrics_and_snapshots(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with db.connect(root / "tokenops.sqlite3") as con:
+                first = db.ensure_project(con, root / "one")
+                second = db.ensure_project(con, root / "two")
+                event = {
+                    "session_id": "s1", "provider": "codex", "model": "m",
+                    "timestamp": "2026-07-18T00:00:00Z", "prompt_text": "change one.py",
+                    "input_tokens": 80, "output_tokens": 20, "total_tokens": 100,
+                    "usage_source": "provider_exact", "referenced_files": ["one.py"],
+                    "source_file": "one.jsonl", "source_line": 1,
+                }
+                db.insert_sessions(con, [event], project_id=first)
+                db.insert_sessions(con, [{**event, "session_id": "s2", "source_file": "two.jsonl", "total_tokens": 250}], project_id=second)
+
+                self.assertEqual(db.token_usage_summary(con, project_id=first)["observed"]["total_tokens"], 100)
+                self.assertEqual(db.token_usage_summary(con, project_id=second)["observed"]["total_tokens"], 250)
+                self.assertEqual(len(db.list_projects(con)), 2)
+
+    def test_raw_events_are_append_only_and_usage_provenance_is_visible(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            event = logs.normalize_record(
+                {"sessionId": "s1", "prompt": "hello", "usage": {"total_tokens": 42}},
+                root / "claude.jsonl", 1,
+            )
+            self.assertEqual(event["usage_source"], "provider_exact")
+            with db.connect(root / "tokenops.sqlite3") as con:
+                project_id = db.ensure_project(con, root)
+                self.assertEqual(db.insert_raw_events(con, project_id, [event], parser_version=logs.PARSER_VERSION), 1)
+                self.assertEqual(db.insert_raw_events(con, project_id, [event], parser_version=logs.PARSER_VERSION), 0)
+                db.insert_sessions(con, [event], project_id=project_id)
+                quality = db.token_usage_summary(con, project_id=project_id)["data_quality"]
+                self.assertEqual(quality["exact_tokens"], 42)
+                self.assertEqual(quality["exact_percent"], 100)
+
+    def test_unmatched_changes_are_persisted_as_unattributed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with db.connect(root / "tokenops.sqlite3") as con:
+                project_id = db.ensure_project(con, root)
+                sessions = [{"id": 1, "prompt_text": "general cleanup", "referenced_files": []}]
+                nodes = [{"node_id": "n1", "identity_key": "unknown.py:function:helper", "file_path": "unknown.py", "name": "helper", "change_type": "added", "weight": 1}]
+                assigned = assign_change_stats(sessions, nodes)
+                db.replace_attributions(con, project_id, nodes, sessions, assigned)
+                summary = db.attribution_summary(con, project_id)
+
+                self.assertEqual(assigned[1]["weight"], 0)
+                self.assertEqual(summary["unattributed_changes"], 1)
+                self.assertEqual(summary["coverage_percent"], 0)
+
+    def test_setup_detection_suggests_project_validations(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "pyproject.toml").write_text("[project]\nname='demo'\n", encoding="utf-8")
+            (root / "app.py").write_text("print('ok')\n", encoding="utf-8")
+            report = inspect_project(root)
+
+        self.assertIn("Python", report["languages"])
+        commands = [row["command"] for row in report["validation_suggestions"]]
+        self.assertIn("python3 -m pytest", commands)
+        self.assertIn("ruff check .", commands)
+
+    def test_work_units_require_scope_evidence_and_explain_grouping(self) -> None:
+        base = {"provider": "codex", "cwd": "/repo", "task_type": "feature", "weighted_delta": 0}
+        sessions = [
+            {**base, "id": 1, "session_id": "a", "timestamp": "2026-07-18T10:00:00Z", "prompt_text": "edit api", "referenced_files": ["api.py"], "total_tokens": 100},
+            {**base, "id": 2, "session_id": "b", "timestamp": "2026-07-18T10:10:00Z", "prompt_text": "test api", "referenced_files": ["api.py", "test_api.py"], "total_tokens": 200},
+            {**base, "id": 3, "session_id": "c", "cwd": "/other", "timestamp": "2026-07-18T10:11:00Z", "prompt_text": "write docs", "referenced_files": ["README.md"], "total_tokens": 50},
+        ]
+        units = group_sessions(sessions, branch="main", commit="abc")
+        self.assertEqual(len(units), 2)
+        self.assertEqual(units[0]["session_ids"], [1, 2])
+        self.assertEqual(units[0]["total_tokens"], 300)
+        self.assertGreater(units[0]["grouping_confidence"], 0)
+
+    def test_repository_evidence_captures_working_tree_hashes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess = __import__("subprocess")
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            (root / "new.py").write_text("print('new')\n", encoding="utf-8")
+            evidence = capture_repository(root)
+        self.assertEqual(evidence["event_type"], "repository_observed")
+        self.assertEqual(evidence["changes"][0]["file_path"], "new.py")
+        self.assertEqual(evidence["changes"][0]["change_type"], "added")
+        self.assertTrue(evidence["changes"][0]["after_hash"])
+
+    def test_work_units_insights_privacy_and_export_are_project_scoped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with db.connect(root / "tokenops.sqlite3") as con:
+                project_id = db.ensure_project(con, root)
+                event = {"session_id": "s", "provider": "codex", "model": "m", "timestamp": "2026-07-18T00:00:00Z", "prompt_text": "secret task", "total_tokens": 60000, "referenced_files": ["app.py"], "source_file": "log", "source_line": 1}
+                db.insert_sessions(con, [event], project_id=project_id)
+                source = db.work_unit_source_sessions(con, project_id)
+                db.rebuild_work_units(con, project_id, group_sessions(source))
+                units = db.list_work_units(con, project_id)
+                rows = generate_insights(units, db.quality_summary(con, project_id=project_id))
+                db.replace_insights(con, project_id, rows)
+                db.update_project_settings(con, project_id, {"mode": "strict_metadata", "retention_days": 30})
+                db.apply_privacy_policy(con, project_id, db.project_settings(con, project_id))
+                exported = db.export_project_data(con, project_id)
+                prompt = con.execute("select prompt_text from sessions where project_id = ?", (project_id,)).fetchone()[0]
+            self.assertEqual(prompt, "[redacted]")
+            self.assertTrue(exported["work_units"])
+            self.assertTrue(exported["insights"])
+            self.assertEqual(exported["schema_version"], 2)
+
+    def test_local_v2_api_exposes_evidence_work_units_insights_and_privacy(self) -> None:
+        from fastapi.testclient import TestClient
+        from tokenops.api import create_app
+        from tokenops.config import Config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = Config(project_path=root, log_paths=(), db_path=root / "tokenops.sqlite3")
+            with patch("tokenops.api.read_config", return_value=cfg):
+                client = TestClient(create_app())
+                self.assertEqual(client.get("/api/evidence").status_code, 200)
+                self.assertEqual(client.get("/api/work-units").json(), [])
+                self.assertEqual(client.get("/api/insights").json(), [])
+                self.assertEqual(client.get("/api/privacy").json(), {})
+                updated = client.put("/api/privacy", json={"mode": "strict_metadata", "retention_days": 7})
+                self.assertEqual(updated.json()["settings"]["mode"], "strict_metadata")
 
 
 if __name__ == "__main__":
