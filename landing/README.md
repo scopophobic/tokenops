@@ -1,9 +1,9 @@
 # TokenOps Landing Page
 
-This folder contains the public waitlist landing page.
+This folder contains the standalone public product landing page.
 
-- `index.html`: standalone landing page and waitlist form
-- served locally at `/landing` and `/waitlist`
-- form posts to `POST /api/waitlist`
+- `index.html`: dependency-free landing page, theme, and interactions
+- served as the first page at `/` (also available at `/landing`)
+- the product dashboard now lives at `/dashboard`
 
-The file is intentionally standalone so it can later be deployed to a static host with only the form endpoint changed.
+The file is intentionally standalone so it can also be deployed to a static host.
