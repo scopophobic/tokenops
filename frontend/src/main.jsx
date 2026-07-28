@@ -42,6 +42,9 @@ const endpoints = {
   badges: "/api/badges",
   intents: "/api/intents",
   domains: "/api/domains",
+  parserHealth: "/api/parser-health",
+  projects: "/api/projects",
+  timeline: "/api/timeline",
 };
 
 function App() {
@@ -129,35 +132,35 @@ function App() {
       </header>
 
       <section className="heroGrid">
-        <HeroCard title="AI Efficiency" value={data.summary.score} icon={<Gauge />} tone="teal" sub="Latest changed-node session" />
+        <HeroCard title="Observed Tokens" value={compact(data.tokenUsage.observed.total_tokens)} icon={<Database />} tone="teal" sub={`${data.tokenUsage.observed.sessions || 0} local session records`} />
         <HeroCard
-          title="Productivity Estimate"
-          value={data.productivity.score}
-          icon={<Sparkles />}
-          tone="blue"
-          sub={`${data.productivity.confidence} confidence`}
-        />
-        <HeroCard
-          title="Scored Tokens"
-          value={compact(data.summary.total_tokens)}
-          icon={<Database />}
-          tone="amber"
-          sub={`${compact(data.summary.ignored_tokens)} unscored`}
-        />
-        <HeroCard
-          title="Score Coverage"
-          value={`${scoreCoverage}%`}
+          title="Exact Usage"
+          value={`${data.tokenUsage.data_quality?.exact_percent || 0}%`}
           icon={<ShieldCheck />}
-          tone={scoreCoverage >= 40 ? "teal" : "red"}
-          sub={`${data.tokenUsage.scored.proven_sessions || 0}/${data.tokenUsage.observed.sessions || 0} sessions`}
+          tone="blue"
+          sub={`${compact(data.tokenUsage.data_quality?.estimated_tokens || 0)} estimated`}
+        />
+        <HeroCard
+          title="Attribution Coverage"
+          value={`${data.graph.attribution?.coverage_percent || 0}%`}
+          icon={<GitBranch />}
+          tone="amber"
+          sub={`${data.graph.attribution?.unattributed_changes || 0} changes unattributed`}
+        />
+        <HeroCard
+          title="Validation"
+          value={`${data.quality.passed || 0}/${data.quality.checks || 0}`}
+          icon={<CheckCircle2 />}
+          tone={data.quality.failed ? "red" : "teal"}
+          sub="recorded checks passed"
         />
       </section>
 
       <section className="focusGrid">
-        <Panel title="Efficiency Trend" eyebrow={`${data.scores.length} scored points`} icon={<TrendingUp />}>
+        <Panel title="Experimental Efficiency Trend" eyebrow={`${data.scores.length} evidenced sessions`} icon={<TrendingUp />}>
           <TrendChart scores={data.scores} />
         </Panel>
-        <Panel title="Token Calendar" eyebrow="12 weeks" icon={<Activity />}>
+        <Panel title="Token Calendar" eyebrow="53 weeks" icon={<Activity />}>
           <CalendarHeatmap rows={data.heatmap} />
         </Panel>
         <Panel title="Token Spend by Area" eyebrow="folder-wise" icon={<FolderGit2 />}>
@@ -166,19 +169,19 @@ function App() {
       </section>
 
       <section className="insightGrid">
-        <Panel title="Model Choice" eyebrow={bestModel ? "favorite model" : "not enough data"} icon={<Cpu />}>
+        <Panel title="Model Signals" eyebrow={bestModel ? "current highest signal" : "not enough data"} icon={<Cpu />}>
           <ModelSpotlight models={data.models} />
         </Panel>
         <Panel title="Data Confidence" eyebrow="trust meter" icon={<ShieldCheck />}>
           <ConfidencePanel summary={data.summary} tokenUsage={data.tokenUsage} productivity={data.productivity} />
         </Panel>
-        <Panel title="Cognee Graph" eyebrow={data.cognee.available ? "active" : "fallback"} icon={<Network />}>
-          <CogneePanel cognee={data.cognee} graph={data.graph} />
+        <Panel title="Change Attribution" eyebrow="unknown remains unknown" icon={<Network />}>
+          <AttributionPanel attribution={data.graph.attribution} />
         </Panel>
       </section>
 
       <section className="productivityGrid">
-        <Panel title="Productivity Parts" eyebrow="weighted score" icon={<BrainCircuit />}>
+        <Panel title="Experimental Estimate Parts" eyebrow="heuristic weights" icon={<BrainCircuit />}>
           <ComponentBars components={data.productivity.components} weights={data.productivity.weights} />
         </Panel>
         <Panel title="Quality" eyebrow="latest checks" icon={<CheckCircle2 />}>
@@ -362,11 +365,11 @@ function ConfidencePanel({ summary, tokenUsage, productivity }) {
     <div>
       <div className="coverage">
         <strong>{scoreCoverage}%</strong>
-        <span>score coverage</span>
+        <span>structural evidence coverage</span>
       </div>
       <div className="detailGrid">
-        <Metric label="Scored" value={proven} />
-        <Metric label="Unscored" value={summary.ignored_sessions || 0} />
+        <Metric label="Evidenced" value={proven} />
+        <Metric label="Without evidence" value={summary.ignored_sessions || 0} />
         <Metric label="Observed" value={observed} />
         <Metric label="Confidence" value={productivity.confidence} />
       </div>
@@ -393,6 +396,20 @@ function CogneePanel({ cognee, graph }) {
         <Metric label="Cloud" value={cloud.configured ? "configured" : "local"} />
         <Metric label="Current graph" value={graph.current_node_count || 0} />
         <Metric label="Changed" value={graph.changed_weight || 0} />
+      </div>
+    </div>
+  );
+}
+
+function AttributionPanel({ attribution = {} }) {
+  return (
+    <div>
+      <div className="coverage"><strong>{attribution.coverage_percent || 0}%</strong><span>attributed changes</span></div>
+      <div className="detailGrid">
+        <Metric label="Attributed" value={attribution.attributed_changes || 0} />
+        <Metric label="Unattributed" value={attribution.unattributed_changes || 0} />
+        <Metric label="Total" value={attribution.total_changes || 0} />
+        <Metric label="Policy" value="no fallback" />
       </div>
     </div>
   );
