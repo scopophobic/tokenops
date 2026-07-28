@@ -41,9 +41,27 @@ def _run_check(project_path: Path, name: str, command: str) -> dict[str, Any]:
     return {
         "name": name,
         "command": command,
+        "validation_type": _validation_type(command),
         "status": "passed" if exit_code == 0 else "failed",
         "exit_code": exit_code,
         "duration_ms": duration_ms,
         "output": output,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
+
+
+def _validation_type(command: str) -> str:
+    lowered = command.lower()
+    if any(marker in lowered for marker in ("test", "pytest", "unittest", "jest", "vitest")):
+        return "test"
+    if any(marker in lowered for marker in ("lint", "ruff", "eslint", "clippy")):
+        return "lint"
+    if any(marker in lowered for marker in ("typecheck", "mypy", "pyright", "tsc")):
+        return "type_check"
+    if any(marker in lowered for marker in ("build", "compile", "cargo check")):
+        return "build"
+    if any(marker in lowered for marker in ("format", "black", "prettier")):
+        return "formatting"
+    if any(marker in lowered for marker in ("security", "bandit", "semgrep", "audit")):
+        return "security_scan"
+    return "custom"

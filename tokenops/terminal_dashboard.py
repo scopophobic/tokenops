@@ -36,10 +36,10 @@ def render(data: dict[str, Any], *, width: int | None = None, color: bool | None
         c("├" + "─" * (width - 2) + "┤", CYAN),
     ]
     cards = [
-        ("EFFICIENCY", str(summary.get("score", 0)), "latest signal"),
-        ("PRODUCTIVITY", str(productivity.get("score", 0)), f"{productivity.get('confidence', 'none')} confidence"),
+        ("EXPERIMENT", str(summary.get("score", 0)), "efficiency heuristic"),
+        ("ESTIMATE", str(productivity.get("score", 0)), f"{productivity.get('confidence', 'none')} confidence"),
         ("TOKENS", _compact(observed.get("total_tokens", 0)), f"{observed.get('sessions', 0)} sessions"),
-        ("OUTPUT", str(summary.get("nodes_shipped", 0)), "weighted nodes"),
+        ("STRUCTURAL", str(summary.get("nodes_shipped", 0)), "weighted changes"),
     ]
     lines.extend(_cards(cards, width, c))
     coverage = round(100 * int(scored.get("proven_sessions") or 0) / max(1, int(observed.get("sessions") or 0)))

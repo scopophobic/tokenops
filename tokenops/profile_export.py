@@ -147,15 +147,15 @@ def render_profile(profile: dict[str, Any]) -> str:
         <p>{html.escape(verification)} · <a href="{github_url}">GitHub</a> · verified by local TokenOps data.</p>
       </div>
       <div class="heroScore">
-        <div class="label">AI Efficiency</div>
+        <div class="label">Experimental efficiency signal</div>
         <div class="score">{profile["score"]}</div>
       </div>
     </header>
     <section class="grid">
-      <div class="metric"><div class="label">Productivity estimate</div><div class="value">{profile["productivity_score"]}</div><p>{html.escape(str(profile["productivity_confidence"]))} confidence</p></div>
+      <div class="metric"><div class="label">Experimental workflow estimate</div><div class="value">{profile["productivity_score"]}</div><p>{html.escape(str(profile["productivity_confidence"]))} confidence</p></div>
       <div class="metric"><div class="label">Scored tokens</div><div class="value">{profile["total_tokens"]}</div></div>
-      <div class="metric"><div class="label">Nodes shipped</div><div class="value">{profile["nodes_shipped"]}</div></div>
-      <div class="metric"><div class="label">Favorite model</div><div class="value">{favorite_model}</div></div>
+      <div class="metric"><div class="label">Weighted structural changes</div><div class="value">{profile["nodes_shipped"]}</div></div>
+      <div class="metric"><div class="label">Highest current model signal</div><div class="value">{favorite_model}</div></div>
       <div class="metric"><div class="label">Trend</div><div class="value">{html.escape(profile["trend"])}</div></div>
     </section>
     <section class="two">

@@ -18,7 +18,7 @@ NODE_WEIGHTS = {
 
 
 def snapshot_codebase(project_path: Path) -> list[dict[str, Any]]:
-    backend = os.getenv("TOKENOPS_AST_BACKEND", "auto").lower()
+    backend = os.getenv("TOKENOPS_AST_BACKEND", "python").lower()
     if backend in {"auto", "cognee"}:
         from .cognee_adapter import snapshot_codebase as cognee_snapshot
 

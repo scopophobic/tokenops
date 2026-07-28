@@ -32,8 +32,15 @@ def create_app() -> FastAPI:
     def con():
         return db.connect(cfg.db_path)
 
+    with con() as connection:
+        project_id = db.ensure_project(connection, cfg.project_path)
+
     @app.get("/", response_class=HTMLResponse)
     def index():
+        return _landing_response()
+
+    @app.get("/dashboard", response_class=HTMLResponse)
+    def dashboard():
         if index_file.exists():
             return FileResponse(index_file, headers={"Cache-Control": "no-store"})
         return DASHBOARD_HTML
@@ -72,51 +79,51 @@ def create_app() -> FastAPI:
         with con() as connection:
             payload = build_profile_payload(
                 username,
-                db.summary(connection),
-                db.score_series(connection),
+                db.summary(connection, project_id=project_id),
+                db.score_series(connection, project_id=project_id),
                 identity=current_identity(),
                 graph_backend=cognee_status(),
-                models=db.model_summary(connection),
-                token_usage=db.token_usage_summary(connection),
+                models=db.model_summary(connection, project_id=project_id),
+                token_usage=db.token_usage_summary(connection, project_id=project_id),
                 productivity=productivity_estimate(
-                    db.summary(connection),
-                    db.token_usage_summary(connection),
-                    db.intent_summary(connection),
+                    db.summary(connection, project_id=project_id),
+                    db.token_usage_summary(connection, project_id=project_id),
+                    db.intent_summary(connection, project_id=project_id),
                     project_path=cfg.project_path,
-                    quality=db.quality_summary(connection),
+                    quality=db.quality_summary(connection, project_id=project_id),
                 ),
-                folders=db.project_token_summary(connection, cfg.project_path),
+                folders=db.project_token_summary(connection, cfg.project_path, project_id=project_id),
             )
         return render_profile(payload)
 
     @app.get("/api/summary")
     def summary() -> dict:
         with con() as connection:
-            return db.summary(connection)
+            return db.summary(connection, project_id=project_id)
 
     @app.get("/api/token-usage")
     def token_usage() -> dict:
         with con() as connection:
-            return db.token_usage_summary(connection)
+            return db.token_usage_summary(connection, project_id=project_id)
 
     @app.get("/api/productivity")
     def productivity() -> dict:
         with con() as connection:
             return productivity_estimate(
-                db.summary(connection),
-                db.token_usage_summary(connection),
-                db.intent_summary(connection),
+                db.summary(connection, project_id=project_id),
+                db.token_usage_summary(connection, project_id=project_id),
+                db.intent_summary(connection, project_id=project_id),
                 project_path=cfg.project_path,
-                quality=db.quality_summary(connection),
+                quality=db.quality_summary(connection, project_id=project_id),
             )
 
     @app.get("/api/workflow")
     def workflow() -> dict:
         with con() as connection:
-            summary_data = db.summary(connection)
-            token_usage_data = db.token_usage_summary(connection)
-            behavior_data = db.behavior_summary(connection)
-            quality_data = db.quality_summary(connection)
+            summary_data = db.summary(connection, project_id=project_id)
+            token_usage_data = db.token_usage_summary(connection, project_id=project_id)
+            behavior_data = db.behavior_summary(connection, project_id=project_id)
+            quality_data = db.quality_summary(connection, project_id=project_id)
         return workflow_analysis(
             summary_data,
             token_usage_data,
@@ -128,7 +135,7 @@ def create_app() -> FastAPI:
     @app.get("/api/quality")
     def quality() -> dict:
         with con() as connection:
-            return db.quality_summary(connection)
+            return db.quality_summary(connection, project_id=project_id)
 
     @app.get("/api/profile")
     def profile(username: str = "developer") -> dict:
@@ -138,20 +145,20 @@ def create_app() -> FastAPI:
         with con() as connection:
             return build_profile_payload(
                 username,
-                db.summary(connection),
-                db.score_series(connection),
+                db.summary(connection, project_id=project_id),
+                db.score_series(connection, project_id=project_id),
                 identity=identity,
                 graph_backend=cognee_status(),
-                models=db.model_summary(connection),
-                token_usage=db.token_usage_summary(connection),
+                models=db.model_summary(connection, project_id=project_id),
+                token_usage=db.token_usage_summary(connection, project_id=project_id),
                 productivity=productivity_estimate(
-                    db.summary(connection),
-                    db.token_usage_summary(connection),
-                    db.intent_summary(connection),
+                    db.summary(connection, project_id=project_id),
+                    db.token_usage_summary(connection, project_id=project_id),
+                    db.intent_summary(connection, project_id=project_id),
                     project_path=cfg.project_path,
-                    quality=db.quality_summary(connection),
+                    quality=db.quality_summary(connection, project_id=project_id),
                 ),
-                folders=db.project_token_summary(connection, cfg.project_path),
+                folders=db.project_token_summary(connection, cfg.project_path, project_id=project_id),
             )
 
     @app.get("/api/identity")
@@ -160,7 +167,63 @@ def create_app() -> FastAPI:
 
     @app.get("/api/project")
     def project() -> dict:
-        return {"name": cfg.project_path.name, "path": str(cfg.project_path)}
+        return {"id": project_id, "name": cfg.project_path.name, "path": str(cfg.project_path)}
+
+    @app.get("/api/projects")
+    def projects() -> list[dict]:
+        with con() as connection:
+            return db.list_projects(connection)
+
+    @app.get("/api/parser-health")
+    def parser_health() -> list[dict]:
+        with con() as connection:
+            return db.parser_health(connection, project_id)
+
+    @app.get("/api/timeline")
+    def timeline() -> list[dict]:
+        with con() as connection:
+            return db.activity_timeline(connection, project_id)
+
+    @app.get("/api/evidence")
+    def evidence() -> dict:
+        with con() as connection:
+            return db.repository_evidence(connection, project_id)
+
+    @app.get("/api/work-units")
+    def work_units() -> list[dict]:
+        with con() as connection:
+            return db.list_work_units(connection, project_id)
+
+    @app.patch("/api/work-units/{work_unit_id}")
+    def edit_work_unit(work_unit_id: int, payload: dict = Body(...)) -> dict:
+        with con() as connection:
+            updated = db.update_work_unit(connection, project_id, work_unit_id, payload)
+        return updated or {"error": "work unit not found"}
+
+    @app.get("/api/insights")
+    def insights() -> list[dict]:
+        with con() as connection:
+            return db.list_insights(connection, project_id)
+
+    @app.get("/api/model-outcomes")
+    def model_outcomes() -> list[dict]:
+        with con() as connection:
+            return db.model_outcomes(connection, project_id)
+
+    @app.get("/api/privacy")
+    def privacy() -> dict:
+        with con() as connection:
+            return db.project_settings(connection, project_id)
+
+    @app.put("/api/privacy")
+    def set_privacy(payload: dict = Body(...)) -> dict:
+        allowed = {key: value for key, value in payload.items() if key in {"mode", "retention_days"}}
+        if "mode" in allowed and allowed["mode"] not in {"local_full", "strict_metadata"}:
+            return {"error": "mode must be local_full or strict_metadata"}
+        with con() as connection:
+            settings = db.update_project_settings(connection, project_id, allowed)
+            applied = db.apply_privacy_policy(connection, project_id, settings)
+        return {"settings": settings, "applied": applied}
 
     @app.get("/api/cognee")
     def cognee() -> dict:
@@ -169,7 +232,7 @@ def create_app() -> FastAPI:
     @app.get("/api/sessions")
     def sessions() -> list[dict]:
         with con() as connection:
-            return db.latest_sessions(connection, 100)
+            return db.latest_sessions(connection, 100, project_id=project_id)
 
     @app.get("/api/providers")
     def providers() -> list[dict]:
@@ -189,47 +252,53 @@ def create_app() -> FastAPI:
     @app.get("/api/scores")
     def scores() -> list[dict]:
         with con() as connection:
-            return db.score_series(connection)
+            return db.score_series(connection, project_id=project_id)
 
     @app.get("/api/score-details")
     def score_details() -> list[dict]:
         with con() as connection:
-            return db.score_details(connection, 25)
+            return db.score_details(connection, 25, project_id=project_id)
 
     @app.get("/api/models")
     def models() -> list[dict]:
         with con() as connection:
-            return db.model_summary(connection)
+            return db.model_summary(connection, project_id=project_id)
 
     @app.get("/api/folders")
     def folders() -> list[dict]:
         with con() as connection:
-            return db.project_token_summary(connection, cfg.project_path)
+            return db.project_token_summary(connection, cfg.project_path, project_id=project_id)
 
     @app.get("/api/usage/daily")
     def usage_daily() -> list[dict]:
         with con() as connection:
-            return db.usage_by_day(connection)
+            return db.usage_by_day(connection, project_id=project_id)
 
     @app.get("/api/usage/monthly")
     def usage_monthly() -> list[dict]:
         with con() as connection:
-            return db.usage_by_month(connection)
+            return db.usage_by_month(connection, project_id=project_id)
 
     @app.get("/api/usage/budget")
     def usage_budget() -> dict:
         with con() as connection:
-            return _budget_summary(db.token_usage_summary(connection), db.usage_by_day(connection))
+            return _budget_summary(
+                db.token_usage_summary(connection, project_id=project_id),
+                db.usage_by_day(connection, project_id=project_id),
+            )
 
     @app.get("/api/usage/plan")
     def usage_plan() -> dict:
         with con() as connection:
-            return _plan_usage_summary(db.token_usage_summary(connection), db.usage_by_day(connection))
+            return _plan_usage_summary(
+                db.token_usage_summary(connection, project_id=project_id),
+                db.usage_by_day(connection, project_id=project_id),
+            )
 
     @app.get("/api/activity")
     def activity() -> list[dict]:
         with con() as connection:
-            rows = db.score_series(connection)
+            rows = db.score_series(connection, project_id=project_id)
         counts: dict[str, int] = {}
         for row in rows:
             day = str(row["timestamp"])[:10] or "unknown"
@@ -239,17 +308,17 @@ def create_app() -> FastAPI:
     @app.get("/api/heatmap")
     def heatmap() -> list[dict]:
         with con() as connection:
-            return _score_heatmap(db.score_series(connection))
+            return _score_heatmap(db.score_series(connection, project_id=project_id))
 
     @app.get("/api/behavior")
     def behavior() -> dict:
         with con() as connection:
-            return db.behavior_summary(connection)
+            return db.behavior_summary(connection, project_id=project_id)
 
     @app.get("/api/domains")
     def domains() -> list[dict]:
         with con() as connection:
-            nodes = db.latest_snapshot_nodes(connection)
+            nodes = db.latest_snapshot_nodes(connection, project_id=project_id)
         counts: dict[str, int] = {}
         for node in nodes:
             counts[node["node_type"]] = counts.get(node["node_type"], 0) + 1
@@ -258,15 +327,16 @@ def create_app() -> FastAPI:
     @app.get("/api/intents")
     def intents() -> list[dict]:
         with con() as connection:
-            return db.intent_summary(connection)
+            return db.intent_summary(connection, project_id=project_id)
 
     @app.get("/api/graph-status")
     def graph_status() -> dict:
         with con() as connection:
-            latest = db.latest_snapshot_record(connection)
-            before_snapshot_id, before = db.latest_snapshot(connection)
-            zeros = db.score_diagnostics(connection, 5)
-            unscored = len(db.unsccored_sessions(connection))
+            latest = db.latest_snapshot_record(connection, project_id=project_id)
+            before_snapshot_id, before = db.latest_snapshot(connection, project_id=project_id)
+            zeros = db.score_diagnostics(connection, 5, project_id=project_id)
+            unscored = len(db.unsccored_sessions(connection, project_id=project_id))
+            attribution = db.attribution_summary(connection, project_id)
         current = ast_graph.snapshot_codebase(cfg.project_path)
         changed_weight, changed_nodes = ast_graph.weighted_delta(before, current)
         return {
@@ -279,19 +349,20 @@ def create_app() -> FastAPI:
             "changed_preview": _changed_preview(changed_nodes),
             "unscored_sessions": unscored,
             "zero_score_diagnostics": zeros,
+            "attribution": attribution,
         }
 
     @app.get("/api/graph/visual")
     def graph_visual() -> dict:
         with con() as connection:
-            return db.graph_visual(connection)
+            return db.graph_visual(connection, project_id=project_id)
 
     @app.get("/api/suggestions")
     def suggestions() -> list[dict]:
         with con() as connection:
-            score_rows = db.score_series(connection)
-            summary_data = db.summary(connection)
-            session_rows = db.latest_sessions(connection, 100)
+            score_rows = db.score_series(connection, project_id=project_id)
+            summary_data = db.summary(connection, project_id=project_id)
+            session_rows = db.latest_sessions(connection, 100, project_id=project_id)
         return gemini_suggestions(summary_data, session_rows, score_rows) or build_suggestions(
             summary_data, session_rows, score_rows
         )
@@ -299,7 +370,10 @@ def create_app() -> FastAPI:
     @app.get("/api/badges")
     def badges() -> list[dict]:
         with con() as connection:
-            return compute_badges(db.summary(connection), db.score_series(connection))
+            return compute_badges(
+                db.summary(connection, project_id=project_id),
+                db.score_series(connection, project_id=project_id),
+            )
 
     @app.post("/api/export-profile")
     def export(username: str = "developer") -> dict:
@@ -311,20 +385,20 @@ def create_app() -> FastAPI:
             json_path, html_path = export_profile(
                 out,
                 username,
-                db.summary(connection),
-                db.score_series(connection),
+                db.summary(connection, project_id=project_id),
+                db.score_series(connection, project_id=project_id),
                 identity=identity,
                 graph_backend=cognee_status(),
-                models=db.model_summary(connection),
-                token_usage=db.token_usage_summary(connection),
+                models=db.model_summary(connection, project_id=project_id),
+                token_usage=db.token_usage_summary(connection, project_id=project_id),
                 productivity=productivity_estimate(
-                    db.summary(connection),
-                    db.token_usage_summary(connection),
-                    db.intent_summary(connection),
+                    db.summary(connection, project_id=project_id),
+                    db.token_usage_summary(connection, project_id=project_id),
+                    db.intent_summary(connection, project_id=project_id),
                     project_path=cfg.project_path,
-                    quality=db.quality_summary(connection),
+                    quality=db.quality_summary(connection, project_id=project_id),
                 ),
-                folders=db.project_token_summary(connection, cfg.project_path),
+                folders=db.project_token_summary(connection, cfg.project_path, project_id=project_id),
             )
             return {"json": str(json_path), "html": str(html_path)}
 
@@ -381,19 +455,26 @@ def _score_heatmap(scores: list[dict]) -> list[dict]:
 
 def _budget_summary(token_usage: dict, daily: list[dict]) -> dict:
     observed = token_usage.get("observed") or {}
-    total_tokens = int(observed.get("total_tokens") or 0)
+    all_time_tokens = int(observed.get("total_tokens") or 0)
+    now = datetime.now()
+    current_month = now.strftime("%Y-%m")
+    today = now.date().isoformat()
+    total_tokens = sum(
+        int(row.get("total_tokens") or 0)
+        for row in daily
+        if str(row.get("date") or "").startswith(current_month)
+    )
     budget_tokens = int(os.getenv("TOKENOPS_MONTHLY_TOKEN_BUDGET") or 0)
     budget_usd = float(os.getenv("TOKENOPS_MONTHLY_USD_BUDGET") or 0)
     price_per_million = float(os.getenv("TOKENOPS_USD_PER_1M_TOKENS") or 3.0)
     estimated_cost = round((total_tokens / 1_000_000) * price_per_million, 4)
-    used_today = 0
-    if daily:
-      today = max(row["date"] for row in daily)
-      used_today = sum(int(row.get("total_tokens") or 0) for row in daily if row.get("date") == today)
+    used_today = sum(int(row.get("total_tokens") or 0) for row in daily if row.get("date") == today)
     token_remaining = max(0, budget_tokens - total_tokens) if budget_tokens else None
     usd_remaining = round(max(0, budget_usd - estimated_cost), 4) if budget_usd else None
     return {
         "observed_tokens": total_tokens,
+        "all_time_observed_tokens": all_time_tokens,
+        "calendar_month": current_month,
         "used_today": used_today,
         "monthly_token_budget": budget_tokens,
         "monthly_usd_budget": budget_usd,
@@ -447,7 +528,7 @@ def _landing_response():
     landing_file = Path.cwd() / "landing" / "index.html"
     if landing_file.exists():
         return FileResponse(landing_file, headers={"Cache-Control": "no-store"})
-    return HTMLResponse("<h1>TokenOps waitlist</h1><p>landing/index.html was not found.</p>", status_code=404)
+    return HTMLResponse("<h1>TokenOps</h1><p>landing/index.html was not found.</p>", status_code=404)
 
 
 

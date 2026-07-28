@@ -65,11 +65,14 @@ def normalize_graph(result: Any, project_path: Path) -> list[dict[str, Any]]:
 
 def status() -> dict[str, Any]:
     cloud = cloud_status()
+    configured_backend = os.getenv("TOKENOPS_AST_BACKEND", "python").lower()
+    enabled = configured_backend in {"auto", "cognee"}
     return {
         "available": is_available(),
-        "mode": "cognee" if is_available() else "python-fallback",
+        "enabled": enabled,
+        "mode": "cognee" if enabled and is_available() else "python",
         "cloud": cloud,
-        "role": "code graph intelligence",
+        "role": "optional experimental code graph adapter",
         "used_for": [
             "normalizing files, functions, classes, interfaces, and API endpoints into graph nodes",
             "comparing before and after graph snapshots to measure shipped code structure",
@@ -77,8 +80,8 @@ def status() -> dict[str, Any]:
             "preparing a Cognee Cloud dataset for later graph publishing and recall workflows",
         ],
         "demo_line": (
-            "Cognee is the semantic graph layer behind TokenOps: it converts code into measurable "
-            "structure so AI usage can be judged by shipped graph output, not raw token volume."
+            "Cognee is an optional experimental adapter. TokenOps uses its built-in Python AST "
+            "backend by default and does not require Cognee for local scoring."
         ),
     }
 

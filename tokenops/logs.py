@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+PARSER_VERSION = "2.0.0"
+
 
 def discover_jsonl_files(paths: Iterable[Path]) -> list[Path]:
     return [path for path in discover_log_files(paths) if path.suffix == ".jsonl"]
@@ -58,10 +60,13 @@ def normalize_record(record: dict[str, Any], source_file: Path, source_line: int
     input_tokens = _int_first(record, usage, ("input_tokens", "inputTokens", "prompt_tokens", "promptTokens"))
     output_tokens = _int_first(record, usage, ("output_tokens", "outputTokens", "completion_tokens", "completionTokens"))
     total_tokens = _int_first(record, usage, ("total_tokens", "totalTokens", "tokens"))
+    usage_source = "provider_exact" if total_tokens else "unknown"
     if not total_tokens:
         total_tokens = input_tokens + output_tokens
+        if total_tokens:
+            usage_source = "calculated_from_input_output"
     if not total_tokens:
-        total_tokens = estimate_tokens(text)
+        total_tokens, usage_source = estimate_tokens_with_source(text)
 
     return {
         "session_id": str(record.get("sessionId") or record.get("session_id") or record.get("conversationId") or "unknown"),
@@ -72,6 +77,8 @@ def normalize_record(record: dict[str, Any], source_file: Path, source_line: int
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
         "total_tokens": total_tokens,
+        "usage_source": usage_source,
+        "event_type": "user_prompt",
         "cwd": record.get("cwd") or record.get("workspace") or record.get("projectPath"),
         "referenced_files": _referenced_files(record),
         "source_file": str(source_file),
@@ -97,6 +104,7 @@ def _parse_codex_records(path: Path, records: list[tuple[int, dict[str, Any]]]) 
 
         text = _codex_prompt_text(record, payload)
         if text:
+            estimated_tokens, estimate_source = estimate_tokens_with_source(text)
             events.append(
                 {
                     "session_id": session_id,
@@ -106,7 +114,9 @@ def _parse_codex_records(path: Path, records: list[tuple[int, dict[str, Any]]]) 
                     "prompt_text": text,
                     "input_tokens": 0,
                     "output_tokens": 0,
-                    "total_tokens": estimate_tokens(text),
+                    "total_tokens": estimated_tokens,
+                    "usage_source": estimate_source,
+                    "event_type": "user_prompt",
                     "cwd": cwd,
                     "referenced_files": _referenced_files(payload),
                     "source_file": str(path),
@@ -125,6 +135,7 @@ def _parse_codex_records(path: Path, records: list[tuple[int, dict[str, Any]]]) 
             events[-1]["input_tokens"] = usage["input_tokens"]
             events[-1]["output_tokens"] = usage["output_tokens"]
             events[-1]["total_tokens"] = usage["total_tokens"]
+            events[-1]["usage_source"] = "provider_exact"
     return _dedupe_codex_events(events)
 
 
@@ -136,6 +147,89 @@ def parse_logs(paths: Iterable[Path]) -> list[dict[str, Any]]:
         elif path.suffix == ".jsonl":
             events.extend(parse_jsonl_file(path))
     return events
+
+
+def parse_raw_events(paths: Iterable[Path]) -> list[dict[str, Any]]:
+    """Preserve provider records before normalization for future parser replay."""
+    raw_events: list[dict[str, Any]] = []
+    for path in discover_log_files(paths):
+        if path.name == "opencode.db":
+            # SQLite rows are already structured; retain the normalized record
+            # until table-level OpenCode replay support is added.
+            for event in parse_opencode_db(path):
+                raw_events.append({**event, "raw_payload": event})
+            continue
+        if path.suffix != ".jsonl":
+            continue
+        current_cwd: str | None = None
+        current_session_id = ""
+        for line_number, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                raw_events.append(
+                    {
+                        "provider": "unknown", "session_id": "", "event_type": "unknown",
+                        "timestamp": "", "cwd": None, "source_file": str(path),
+                        "source_line": line_number, "raw_payload": {"unparsed": line[:10000]},
+                    }
+                )
+                continue
+            if not isinstance(record, dict):
+                continue
+            payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
+            if payload.get("cwd") or record.get("cwd"):
+                current_cwd = str(payload.get("cwd") or record.get("cwd"))
+            session_candidate = payload.get("session_id") or record.get("session_id") or record.get("sessionId")
+            if not session_candidate and record.get("type") == "session_meta":
+                session_candidate = payload.get("id")
+            if session_candidate:
+                current_session_id = str(session_candidate)
+            provider = "codex" if _is_codex_record(record) else "opencode" if _is_opencode_history_record(record) else "claude-code"
+            raw_events.append(
+                {
+                    "provider": provider,
+                    "session_id": current_session_id,
+                    "provider_event_id": str(payload.get("id") or record.get("id") or ""),
+                    "event_type": _raw_event_type(record, payload),
+                    "timestamp": str(record.get("timestamp") or payload.get("timestamp") or record.get("created_at") or ""),
+                    "cwd": current_cwd,
+                    "source_file": str(path),
+                    "source_line": line_number,
+                    "raw_payload": record,
+                }
+            )
+    return raw_events
+
+
+def _raw_event_type(record: dict[str, Any], payload: dict[str, Any]) -> str:
+    kind = str(payload.get("type") or record.get("type") or "").lower()
+    message = record.get("message") if isinstance(record.get("message"), dict) else {}
+    role = str(payload.get("role") or message.get("role") or "").lower()
+    name = str(payload.get("name") or "").lower()
+    if kind == "token_count" or "token" in kind and "count" in kind:
+        return "token_update"
+    if kind in {"session_meta", "session_start"}:
+        return "session_start"
+    if kind == "session_end":
+        return "session_end"
+    if kind in {"patch_apply_end", "patch"} or "patch" in name or name == "apply_patch":
+        return "patch"
+    if kind in {"function_call", "custom_tool_call", "tool_call"}:
+        return "command" if name in {"exec_command", "shell", "bash"} else "tool_call"
+    if kind in {"function_call_output", "custom_tool_call_output", "tool_result"}:
+        return "tool_result"
+    if kind in {"user", "user_message"} or role == "user":
+        return "user_prompt"
+    if kind in {"assistant", "assistant_response"} or role == "assistant":
+        return "assistant_response"
+    if kind == "model_change":
+        return "model_change"
+    if "rate_limit" in kind:
+        return "rate_limit"
+    return "unknown"
 
 
 def parse_opencode_db(path: Path) -> list[dict[str, Any]]:
@@ -194,10 +288,14 @@ def parse_opencode_db(path: Path) -> list[dict[str, Any]]:
         input_tokens = int(row["tokens_input"] or 0) + int(row["tokens_cache_read"] or 0) + int(row["tokens_cache_write"] or 0)
         output_tokens = int(row["tokens_output"] or 0) + int(row["tokens_reasoning"] or 0)
         total_tokens = input_tokens + output_tokens
+        usage_source = "calculated_from_input_output" if total_tokens else "unknown"
         if int(row["reverse_index"]) != 1:
             input_tokens = 0
             output_tokens = 0
-            total_tokens = estimate_tokens(prompt)
+            total_tokens, usage_source = estimate_tokens_with_source(prompt)
+
+        if not total_tokens:
+            total_tokens, usage_source = estimate_tokens_with_source(prompt)
 
         events.append(
             {
@@ -208,7 +306,9 @@ def parse_opencode_db(path: Path) -> list[dict[str, Any]]:
                 "prompt_text": prompt,
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
-                "total_tokens": total_tokens or estimate_tokens(prompt),
+                "total_tokens": total_tokens,
+                "usage_source": usage_source,
+                "event_type": "user_prompt",
                 "cwd": row["directory"],
                 "referenced_files": _opencode_referenced_files(row["reference_parts"], row["directory"]),
                 "source_file": str(path),
@@ -246,13 +346,17 @@ def filter_project_events(
 
 
 def estimate_tokens(text: str) -> int:
+    return estimate_tokens_with_source(text)[0]
+
+
+def estimate_tokens_with_source(text: str) -> tuple[int, str]:
     try:
         import tiktoken  # type: ignore
 
         enc = tiktoken.get_encoding("cl100k_base")
-        return len(enc.encode(text))
+        return len(enc.encode(text)), "tokenizer_estimate"
     except Exception:
-        return max(1, len(text.split()) * 4 // 3)
+        return max(1, len(text.split()) * 4 // 3), "word_estimate"
 
 
 def _prompt_text(record: dict[str, Any]) -> str:
@@ -542,6 +646,7 @@ def _parse_opencode_history_records(path: Path, records: list[tuple[int, dict[st
         text = str(record.get("input") or "").strip()
         if not text:
             continue
+        total_tokens, usage_source = estimate_tokens_with_source(text)
         events.append(
             {
                 "session_id": "history",
@@ -551,7 +656,9 @@ def _parse_opencode_history_records(path: Path, records: list[tuple[int, dict[st
                 "prompt_text": text,
                 "input_tokens": 0,
                 "output_tokens": 0,
-                "total_tokens": estimate_tokens(text),
+                "total_tokens": total_tokens,
+                "usage_source": usage_source,
+                "event_type": "user_prompt",
                 "cwd": None,
                 "referenced_files": [],
                 "source_file": str(path),

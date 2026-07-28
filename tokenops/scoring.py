@@ -70,14 +70,15 @@ def assign_change_stats(sessions: list[dict[str, Any]], changed_nodes: list[dict
     if not sessions:
         return stats
 
-    fallback_id = int(sessions[-1]["id"])
     for node in changed_nodes:
         matched_id = _best_session_for_node(sessions, node)
-        target_id = matched_id or fallback_id
+        if matched_id is None:
+            continue
+        target_id = matched_id
         stats.setdefault(target_id, {"weight": 0, "count": 0, "matched": 0, "fallback": 0})
         stats[target_id]["weight"] += int(node.get("weight") or 0)
         stats[target_id]["count"] += 1
-        stats[target_id]["matched" if matched_id else "fallback"] += 1
+        stats[target_id]["matched"] += 1
     return stats
 
 

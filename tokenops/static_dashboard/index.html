@@ -110,6 +110,7 @@
     .accordionList { display: grid; gap: 8px; }
     .accordionList details { border: 1px solid var(--line); border-radius: 8px; background: white; overflow: hidden; }
     .accordionList summary { display: flex; justify-content: space-between; padding: 10px 12px; cursor: pointer; }
+    .details-body { padding: 0 12px 12px; border-top: 1px solid #e9eef3; }
     .detailGrid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; padding: 10px 12px 12px; }
     .tinyMetric { border: 1px solid #e4ebf2; border-radius: 8px; padding: 10px; background: #fbfcfd; }
     .tinyMetric span { display: block; color: var(--muted); font-size: 12px; }
@@ -155,7 +156,10 @@
       heatmap: "/api/heatmap", folders: "/api/folders", graph: "/api/graph-status", cognee: "/api/cognee",
       quality: "/api/quality", providers: "/api/providers", suggestions: "/api/suggestions", badges: "/api/badges",
       intents: "/api/intents", domains: "/api/domains", daily: "/api/usage/daily", monthly: "/api/usage/monthly",
-      budget: "/api/usage/plan", behavior: "/api/behavior", workflow: "/api/workflow", graphVisual: "/api/graph/visual"
+      budget: "/api/usage/plan", behavior: "/api/behavior", workflow: "/api/workflow", graphVisual: "/api/graph/visual",
+      parserHealth: "/api/parser-health", projects: "/api/projects", timeline: "/api/timeline",
+      workUnits: "/api/work-units", insights: "/api/insights", evidence: "/api/evidence",
+      modelOutcomes: "/api/model-outcomes", privacy: "/api/privacy"
     };
 
     function App() {
@@ -174,40 +178,67 @@
           e("div", { className: "brand" }, e("div", { className: "brandMark" }, "T"), e("div", null, e("h1", null, "TokenOps"), e("p", null, `${data.project?.name || "Local project"} · AI coding evidence and usage intelligence`))),
           e("div", { className: "actions" }, e("span", { className: "pill" }, data.identity?.username ? `GitHub @${data.identity.username}${data.identity.verified ? " verified" : ""}` : "No account"), e("button", { onClick: () => exportProfile(username, setStatus) }, "Export"), e("button", { onClick: () => window.open(`/u/${encodeURIComponent(username)}`, "_blank") }, "Profile"))
         ),
-        e("nav", { className: "navTabs" }, ["Overview", "Usage", "Models", "Behavior", "Graph", "Quality", "Advanced"].map(name => e("a", { key: name, href: `#${name.toLowerCase()}` }, name))),
-        e(CogneeSponsorRibbon, { cognee: data.cognee, graph: data.graph, summary: data.summary }),
+        e("nav", { className: "navTabs" }, ["Overview", "Work Units", "Activity", "Usage", "Models", "Behavior", "Evidence", "Quality", "Advanced"].map(name => e("a", { key: name, href: `#${name.toLowerCase().replace(" ", "-")}` }, name))),
+        e(DataQualityRibbon, { usage: data.tokenUsage, graph: data.graph, parsers: data.parserHealth }),
         e("section", { className: "heroGrid" },
-          e(HeroCard, { title: "AI Work Evidence", value: data.summary.score, sub: "Risk-adjusted graph output per token", tone: "teal" }),
-          e(HeroCard, { title: "Validated Estimate", value: data.productivity.score, sub: `${data.productivity.confidence} confidence`, tone: "blue" }),
-          e(HeroCard, { title: "Evidence Tokens", value: compact(data.summary.total_tokens), sub: `${compact(data.summary.ignored_tokens)} missing graph evidence`, tone: "amber" }),
-          e(HeroCard, { title: "Score Coverage", value: `${scoreCoverage}%`, sub: `${data.tokenUsage.scored.proven_sessions || 0}/${data.tokenUsage.observed.sessions || 0} sessions`, tone: scoreCoverage >= 40 ? "teal" : "red" })
+          e(HeroCard, { title: "Observed Tokens", value: compact(data.tokenUsage.observed.total_tokens), sub: `${data.tokenUsage.observed.sessions || 0} local session records`, tone: "teal" }),
+          e(HeroCard, { title: "Exact Usage", value: `${data.tokenUsage.data_quality?.exact_percent || 0}%`, sub: `${compact(data.tokenUsage.data_quality?.estimated_tokens || 0)} estimated`, tone: "blue" }),
+          e(HeroCard, { title: "Attribution Coverage", value: `${data.graph.attribution?.coverage_percent || 0}%`, sub: `${data.graph.attribution?.unattributed_changes || 0} changes unattributed`, tone: "amber" }),
+          e(HeroCard, { title: "Validation", value: `${data.quality.passed || 0}/${data.quality.checks || 0}`, sub: "recorded checks passed", tone: data.quality.failed ? "red" : "teal" })
         ),
-        e("section", { className: "focusGrid", id: "overview" }, e(Panel, { title: "Evidence Trend", eyebrow: `${data.scores.length} scored points` }, e(TrendChart, { scores: data.scores })), e(Panel, { title: "Token Spend by Area", eyebrow: "folder-wise" }, e(FolderList, { rows: data.folders })), e(Panel, { title: "Token Calendar", eyebrow: "full year", className: "calendarPanel" }, e(CalendarHeatmap, { rows: data.heatmap }))),
+        e("section", { className: "focusGrid", id: "overview" }, e(Panel, { title: "Experimental Efficiency Trend", eyebrow: `${data.scores.length} evidenced sessions` }, e(TrendChart, { scores: data.scores })), e(Panel, { title: "Token Spend by Area", eyebrow: "approximate folder attribution" }, e(FolderList, { rows: data.folders })), e(Panel, { title: "Token Calendar", eyebrow: "full year", className: "calendarPanel" }, e(CalendarHeatmap, { rows: data.heatmap }))),
+        e("section", { className: "productivityGrid", id: "work-units" }, e(Panel, { title: "Work Units", eyebrow: "sessions grouped by direct scope evidence" }, e(WorkUnitPanel, { rows: data.workUnits })), e(Panel, { title: "Evidence-backed Actions", eyebrow: "what happened, why it matters, what to try" }, e(InsightPanel, { rows: data.insights }))),
+        e("section", { id: "activity", style: { marginTop: "12px" } }, e(Panel, { title: "Local Activity", eyebrow: "append-only agent events and bound validation" }, e(TimelinePanel, { rows: data.timeline }))),
         e("section", { className: "insightGrid", id: "usage" }, e(Panel, { title: "Plan Status", eyebrow: "Codex /status style" }, e(PlanPanel, { plan: data.budget })), e(Panel, { title: "Daily Usage", eyebrow: "recent burn" }, e(UsageBars, { rows: data.daily.slice(-14), keyName: "date" })), e(Panel, { title: "Monthly Usage", eyebrow: "trend" }, e(UsageBars, { rows: data.monthly, keyName: "month" }))),
-        e("section", { className: "insightGrid", id: "models" }, e(Panel, { title: "Model Evidence", eyebrow: data.models[0] ? "best validated signal" : "not enough data" }, e(ModelSpotlight, { models: data.models })), e(Panel, { title: "Data Confidence", eyebrow: "trust meter" }, e(ConfidencePanel, { summary: data.summary, tokenUsage: data.tokenUsage, productivity: data.productivity })), e(Panel, { title: "Token Split", eyebrow: "provider model" }, e(TokenSplit, { rows: data.tokenUsage.by_model }))),
-        e("section", { className: "advancedGrid", id: "behavior" }, e(Panel, { title: "Workflow Quality", eyebrow: `${data.workflow.confidence} confidence` }, e(WorkflowPanel, { workflow: data.workflow })), e(Panel, { title: "AI Coding Behavior", eyebrow: "build vs talk" }, e(BehaviorPanel, { behavior: data.behavior })), e(Panel, { title: "Estimate Parts", eyebrow: "weighted score" }, e(ComponentBars, { components: data.productivity.components, weights: data.productivity.weights }))),
-        e("section", { className: "productivityGrid", id: "graph" }, e(Panel, { title: "Powered by Cognee", eyebrow: data.cognee.available ? "active code intelligence" : "ready with local fallback" }, e(CogneePanel, { cognee: data.cognee, graph: data.graph })), e(Panel, { title: "Graph Evidence", eyebrow: "why this matters" }, e(GraphEvidencePanel, { graph: data.graph, domains: data.domains, details: data.details }))),
+        e("section", { className: "insightGrid", id: "models" }, e(Panel, { title: "Model Evidence", eyebrow: data.models[0] ? "best validated signal" : "not enough data" }, e(ModelSpotlight, { models: data.models })), e(Panel, { title: "Data Confidence", eyebrow: "trust meter" }, e(ConfidencePanel, { summary: data.summary, tokenUsage: data.tokenUsage, productivity: data.productivity })), e(Panel, { title: "Observed Model Outcomes", eyebrow: "not a controlled benchmark" }, e(ModelOutcomePanel, { rows: data.modelOutcomes }))),
+        e("section", { className: "advancedGrid", id: "behavior" }, e(Panel, { title: "Experimental Workflow Estimate", eyebrow: `${data.workflow.confidence} confidence` }, e(WorkflowPanel, { workflow: data.workflow })), e(Panel, { title: "AI Coding Behavior", eyebrow: "structural change vs no detected change" }, e(BehaviorPanel, { behavior: data.behavior })), e(Panel, { title: "Experimental Estimate Parts", eyebrow: "heuristic weights" }, e(ComponentBars, { components: data.productivity.components, weights: data.productivity.weights }))),
+        e("section", { className: "productivityGrid", id: "evidence" }, e(Panel, { title: "Change Attribution", eyebrow: "direct, likely, or unknown" }, e(AttributionPanel, { attribution: data.graph.attribution })), e(Panel, { title: "Structural Evidence", eyebrow: "local snapshot diagnostics" }, e(GraphEvidencePanel, { graph: data.graph, domains: data.domains, details: data.details }))),
         e("section", { className: "productivityGrid", id: "quality" }, e(Panel, { title: "Quality", eyebrow: "latest checks" }, e(QualityPanel, { quality: data.quality, git: data.productivity.git })), e(Panel, { title: "Suggestions", eyebrow: "next actions" }, e(SuggestionsPanel, { suggestions: data.suggestions }))),
-        e("details", { className: "advanced", id: "advanced" }, e("summary", null, e("span", null, "Advanced diagnostics"), e("small", null, "intent, graph internals, provider health, score diagnostics")), e("div", { className: "advancedGrid" }, e(AdvancedList, { title: "Prompt Intent", rows: data.intents, labelKey: "task_type", valueKey: "count", subKey: "action" }), e(AdvancedList, { title: "Code Graph", rows: data.domains, labelKey: "domain", valueKey: "count", subText: "latest snapshot" }), e(ProviderPanel, { providers: data.providers }), e(ScoreDiagnostics, { details: data.details, graph: data.graph }))),
+        e("details", { className: "advanced", id: "advanced" }, e("summary", null, e("span", null, "Advanced diagnostics"), e("small", null, "intent, graph internals, privacy, provider health")), e("div", { className: "advancedGrid" }, e(AdvancedList, { title: "Prompt Intent", rows: data.intents, labelKey: "task_type", valueKey: "count", subKey: "action" }), e(AdvancedList, { title: "Code Graph", rows: data.domains, labelKey: "domain", valueKey: "count", subText: "latest snapshot" }), e(ProviderPanel, { providers: data.providers }), e(Panel, { title: "Local Data Controls", eyebrow: "active project" }, e("div", { className: "detailGrid" }, e(Metric, { label: "Mode", value: data.privacy.mode || "local_full" }), e(Metric, { label: "Retention", value: data.privacy.retention_days == null ? "unlimited" : `${data.privacy.retention_days} days` }), e(Metric, { label: "Projects", value: data.projects.length }), e(Metric, { label: "Dirty files", value: data.evidence.file_changes.length }))))),
         e("footer", null, e("span", null, status), e("span", null, "Local-first · no source upload · profile export is metadata only"))
       );
     }
 
     function HeroCard({ title, value, sub, tone }) { return e("div", { className: `heroCard ${tone}` }, e("div", { className: "cardHead" }, e("span", null, title), e("span", null, "●")), e("strong", null, value), e("p", null, sub)); }
-    function CogneeSponsorRibbon({ cognee, graph, summary }) {
-      const cloud = cognee.cloud || {};
+    function DataQualityRibbon({ usage, graph, parsers }) {
+      const quality = usage.data_quality || {}, healthy = (parsers || []).filter(row => !row.last_error).length;
       return e("section", { className: "sponsorRibbon" },
         e("div", null,
-          e("strong", null, "Powered by Cognee code intelligence"),
-          e("p", null, "Cognee gives TokenOps the graph layer that makes AI coding observable: code is represented as files, functions, classes, interfaces, and endpoints, then compared across snapshots to connect token spend with real structural evidence.")
+          e("strong", null, "Evidence quality before composite scores"),
+          e("p", null, "TokenOps separates exact usage, estimated usage, and unattributed changes. Unknown evidence remains unknown instead of being assigned to the latest session.")
         ),
         e("div", { className: "sponsorStats" },
-          e("div", { className: "sponsorStat" }, e("span", null, "Backend"), e("b", null, cognee.mode || "fallback")),
-          e("div", { className: "sponsorStat" }, e("span", null, "Graph nodes"), e("b", null, graph.current_node_count || 0)),
-          e("div", { className: "sponsorStat" }, e("span", null, "Cloud"), e("b", null, cloud.configured ? "ready" : "local"))
+          e("div", { className: "sponsorStat" }, e("span", null, "Exact"), e("b", null, `${quality.exact_percent || 0}%`)),
+          e("div", { className: "sponsorStat" }, e("span", null, "Unattributed"), e("b", null, graph.attribution?.unattributed_changes || 0)),
+          e("div", { className: "sponsorStat" }, e("span", null, "Parsers"), e("b", null, `${healthy}/${(parsers || []).length}`))
         )
       );
     }
+
+    function AttributionPanel({ attribution = {} }) {
+      return e("div", null,
+        e("div", { className: "coverage" }, e("strong", null, `${attribution.coverage_percent || 0}%`), e("span", null, "attributed structural changes")),
+        e("div", { className: "detailGrid" },
+          e(Metric, { label: "Attributed", value: attribution.attributed_changes || 0 }),
+          e(Metric, { label: "Unattributed", value: attribution.unattributed_changes || 0 }),
+          e(Metric, { label: "Total changes", value: attribution.total_changes || 0 }),
+          e(Metric, { label: "Policy", value: "no fallback" })
+        )
+      );
+    }
+
+    function TimelinePanel({ rows = [] }) {
+      if (!rows.length) return e(Empty, { text: "No activity preserved yet. Run tokenops ingest." });
+      return e("div", { className: "diagList" }, rows.slice(0, 16).map((row, index) =>
+        e("p", { key: `${row.timestamp}-${row.event_type}-${index}` },
+          e("b", null, shortDate(row.timestamp)), " · ",
+          row.category === "validation" ? `${row.event_type} ${row.status}: ${row.command}` : row.category === "git" ? `${labelize(row.event_type)} · ${row.branch_name || "detached"}` : `${row.provider} · ${labelize(row.event_type)}`
+        )
+      ));
+    }
+    function WorkUnitPanel({ rows = [] }) { if (!rows.length) return e(Empty, { text: "No work units yet. Run tokenops collect." }); return e("div", { className: "accordionList" }, rows.slice(0, 8).map(row => e("details", { key: row.id }, e("summary", null, e("span", null, row.generated_title), e("b", null, compact(row.total_tokens))), e("div", { className: "detailGrid" }, e(Metric, { label: "Sessions", value: row.session_count }), e(Metric, { label: "Outcome", value: labelize(row.outcome) }), e(Metric, { label: "Confidence", value: `${Math.round(Number(row.grouping_confidence) * 100)}%` }), e(Metric, { label: "Files", value: row.files.length }))))); }
+    function InsightPanel({ rows = [] }) { if (!rows.length) return e(Empty, { text: "No evidence-backed action is warranted yet." }); return e("div", { className: "accordionList" }, rows.slice(0, 6).map(row => e("details", { key: row.id }, e("summary", null, e("span", null, row.title), e("b", null, row.confidence)), e("div", { className: "details-body" }, e("p", null, e("strong", null, "Evidence: "), row.evidence), e("p", null, e("strong", null, "Why: "), row.why_it_matters), e("p", null, e("strong", null, "Try: "), row.recommendation))))); }
+    function ModelOutcomePanel({ rows = [] }) { if (!rows.length) return e(Empty, { text: "No model outcomes yet" }); return e("div", { className: "meterList" }, rows.map(row => e("div", { className: "providerRow", key: `${row.provider}-${row.model}` }, e("strong", null, row.model), e("span", null, `${row.weighted_delta_per_10k_tokens} pts/10k`), e("small", null, `${row.provider} · ${row.sessions} sessions · ${Math.round(row.evidence_coverage)}% evidence coverage`)))); }
     function Panel({ title, eyebrow, children, className = "" }) { return e("section", { className: `panel ${className}`.trim() }, e("div", { className: "panelTitle" }, e("div", null, e("h2", null, title), e("p", null, eyebrow)), e("span", null, "◇")), children); }
     function TrendChart({ scores }) {
       if (!scores.length) return e(Empty, { text: "No scored sessions yet" });
