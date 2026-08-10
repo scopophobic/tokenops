@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 
-from tokenops import ast_graph, db, logs
+from tokenops import ast_graph, db, logs, observability
 from tokenops.identity import (
     clear_identity,
     current_identity,
@@ -1075,6 +1075,126 @@ class TokenOpsTests(unittest.TestCase):
                 self.assertEqual(client.get("/api/privacy").json(), {})
                 updated = client.put("/api/privacy", json={"mode": "strict_metadata", "retention_days": 7})
                 self.assertEqual(updated.json()["settings"]["mode"], "strict_metadata")
+                self.assertEqual(client.get("/api/v2/product?period=7d").status_code, 200)
+                self.assertEqual(
+                    client.get("/api/v2/product?period=custom&start=bad&end=2026-07-01").status_code,
+                    400,
+                )
+                self.assertEqual(client.get("/api/v2/work-units/999").status_code, 404)
+
+    def test_observability_periods_use_calendar_boundaries(self) -> None:
+        month = observability.resolve_period("month", today=__import__("datetime").date(2026, 7, 30))
+        self.assertEqual(month["start"], "2026-07-01")
+        self.assertEqual(month["end"], "2026-07-30")
+        self.assertEqual(month["comparison_start"], "2026-06-01")
+        self.assertEqual(month["comparison_end"], "2026-06-30")
+        with self.assertRaises(ValueError):
+            observability.resolve_period("custom", start="2026-07-30", end="2026-07-01")
+
+    def test_outcome_overview_uses_work_units_and_confidence_gates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with db.connect(root / "tokenops.sqlite3") as con:
+                project_id = db.ensure_project(con, root)
+                event = {
+                    "session_id": "s1", "provider": "codex", "model": "gpt-test",
+                    "timestamp": "2026-07-18T10:00:00Z", "prompt_text": "fix app.py",
+                    "input_tokens": 80, "output_tokens": 20, "total_tokens": 100,
+                    "usage_source": "provider_exact", "referenced_files": ["app.py"],
+                    "source_file": "session.jsonl", "source_line": 1,
+                }
+                db.insert_sessions(con, [event], project_id=project_id)
+                session = db.latest_sessions(con, 1, project_id=project_id)[0]
+                db.rebuild_work_units(con, project_id, group_sessions([{**session, "task_type": "bug_fix", "weighted_delta": 1}]))
+                unit = db.list_work_units(con, project_id)[0]
+                db.update_work_unit(con, project_id, int(unit["id"]), {
+                    "status": "completed", "outcome": "completed", "reason": "Observed locally",
+                })
+                db.insert_quality_checks(con, [{
+                    "name": "tests", "command": "pytest", "validation_type": "test",
+                    "status": "passed", "exit_code": 0, "duration_ms": 20,
+                    "created_at": "2026-07-18T10:30:00Z",
+                }], project_id=project_id, session_id=int(session["id"]))
+                payload = observability.product_view(
+                    con, active_project_id=project_id, scope=str(project_id),
+                    period="custom", start="2026-07-01", end="2026-07-31",
+                )
+
+                metrics = {row["key"]: row for row in payload["overview"]["metrics"]}
+                self.assertEqual(metrics["completed"]["value"], "1 of 1 work units")
+                self.assertEqual(metrics["validated"]["value"], "1 of 1 completed units")
+                self.assertFalse(metrics["delivery_movement"]["available"])
+                self.assertEqual(metrics["delivery_movement"]["confidence"], "insufficient")
+                self.assertEqual(payload["data_health"]["usage"]["exact_percent"], 100)
+                self.assertEqual(payload["models"]["rows"][0]["confidence"], "insufficient")
+                self.assertIn("work unit", payload["overview"]["narrative"])
+
+    def test_work_unit_corrections_are_audited_separately(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with db.connect(root / "tokenops.sqlite3") as con:
+                project_id = db.ensure_project(con, root)
+                con.execute(
+                    """
+                    insert into work_units
+                    (project_id, generated_title, started_at, ended_at)
+                    values (?, 'Original', '2026-07-01T00:00:00Z', '2026-07-01T00:10:00Z')
+                    """,
+                    (project_id,),
+                )
+                work_unit_id = int(con.execute("select id from work_units").fetchone()["id"])
+                db.update_work_unit(con, project_id, work_unit_id, {
+                    "generated_title": "Corrected", "reason": "Human review",
+                })
+                corrections = db.work_unit_corrections(con, project_id, work_unit_id)
+                row = con.execute("select generated_title, user_corrected from work_units where id = ?", (work_unit_id,)).fetchone()
+
+                self.assertEqual(row["generated_title"], "Corrected")
+                self.assertEqual(row["user_corrected"], 1)
+                self.assertEqual(corrections[0]["changes"]["generated_title"], "Corrected")
+                self.assertEqual(corrections[0]["reason"], "Human review")
+
+    def test_insight_feedback_survives_deterministic_regeneration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with db.connect(root / "tokenops.sqlite3") as con:
+                project_id = db.ensure_project(con, root)
+                insight = {
+                    "work_unit_id": None,
+                    "insight_type": "high_unattributed_usage",
+                    "title": "Review unattributed usage",
+                    "evidence": "40% is unattributed.",
+                    "why_it_matters": "Outcome comparisons may be incomplete.",
+                    "recommendation": "Review provider capture.",
+                    "confidence": "medium",
+                }
+                db.replace_insights(con, project_id, [insight])
+                first = db.list_insights(con, project_id)[0]
+                db.set_insight_feedback(
+                    con, project_id, int(first["id"]), "dismissed", "Expected research activity"
+                )
+                db.replace_insights(con, project_id, [insight])
+                regenerated = db.list_insights(con, project_id)[0]
+
+                self.assertEqual(regenerated["feedback_state"], "dismissed")
+                self.assertEqual(regenerated["feedback_reason"], "Expected research activity")
+
+    def test_delivery_baseline_requires_comparable_samples(self) -> None:
+        current = [
+            {"completed": True, "duration_seconds": 80, "category": "bug_fix"}
+            for _ in range(5)
+        ]
+        baseline = [
+            {"completed": True, "duration_seconds": 100, "category": "bug_fix"}
+            for _ in range(5)
+        ]
+        insufficient = observability._delivery_movement(current[:4], baseline)
+        comparison = observability._delivery_movement(current, baseline)
+
+        self.assertIsNone(insufficient["value"])
+        self.assertEqual(insufficient["confidence"], "insufficient")
+        self.assertEqual(comparison["value"], "20% shorter")
+        self.assertEqual(comparison["confidence"], "low")
 
 
 if __name__ == "__main__":

@@ -220,7 +220,7 @@ tokenops dashboard
 Then open:
 
 ```text
-http://127.0.0.1:3000
+http://127.0.0.1:3000/dashboard
 ```
 
 The dashboard currently shows:
@@ -256,7 +256,7 @@ export TOKENOPS_AST_BACKEND=auto
 Backend modes:
 
 - `auto`: use Cognee when available, otherwise use Python AST fallback
-- `python`: always use the built-in Python AST scanner
+- `python`: use the built-in Python AST scanner (default)
 - `cognee`: require Cognee output; useful for testing integration behavior
 
 With Cognee 1.2.x, TokenOps uses Cognee's code graph entity schema locally. Cognee's LLM-backed extraction path is not enabled by default.
@@ -485,7 +485,7 @@ tokenops dashboard
 Then open:
 
 ```text
-http://127.0.0.1:3000
+http://127.0.0.1:3000/dashboard
 ```
 
 For real usage, initialize TokenOps in a small Python project, point it at a known log folder, make a code change through an AI coding tool, then run:

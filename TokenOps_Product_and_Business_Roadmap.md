@@ -7,6 +7,24 @@ status: "Product Planning"
 
 # TokenOps Product & Business Roadmap
 
+> **Implementation checkpoint — 2026-07-30**
+>
+> TokenOps Local v2 now has the accuracy foundation, persistent multi-project
+> collection, local Git/file evidence, automatic work units, initial
+> evidence-backed insights, observational model outcomes, and local
+> privacy/export/delete controls. The repository test suite currently passes
+> 52 tests.
+>
+> Stage C is not fully closed: manual work-unit merge/split, boundary editing,
+> and a dedicated detail screen remain. Stage D is an initial deterministic
+> implementation rather than a complete insight system. Organization Cloud,
+> integrations, billing, and enterprise controls have not started.
+>
+> The next committed product slice is an upload/import-date calendar, followed
+> by browser project switching, richer work-unit correction, stronger commit
+> association, validation invalidation, and then multi-language structural
+> analysis. See `ROADMAP_IMPLEMENTATION.md` for the repository-level status.
+
 ## Table of Contents
 
 1. [Executive Summary](#1-executive-summary)
@@ -1785,6 +1803,12 @@ Do not promise a fixed productivity increase until customer evidence supports it
 
 ## Stage A — Accuracy Foundation
 
+**Current status (2026-07-30): substantially complete for Local v2.**
+Project isolation, provenance, parser health, unknown attribution, budget
+correction, terminology, and local privacy controls are implemented. Validation
+is bound to the latest project/session/snapshot/commit context, while stronger
+file-level invalidation remains open.
+
 ### Build
 
 - project IDs;
@@ -1810,6 +1834,12 @@ Do not promise a fixed productivity increase until customer evidence supports it
 
 ## Stage B — Solo Developer Experience
 
+**Current status (2026-07-30): substantially complete.** Guided setup,
+provider/repository detection, validation suggestions, the evidence-first
+overview, activity timeline, data-quality indicators, and provider health are
+working. CLI project switching works; interactive dashboard switching and an
+upload/import-date browser remain next.
+
 ### Build
 
 - guided setup;
@@ -1830,6 +1860,11 @@ A new user can install TokenOps and see useful information in under ten minutes.
 
 ## Stage C — Automatic Work Units
 
+**Current status (2026-07-30): partially complete.** The schema, grouping
+engine, automatic names, confidence, branch context, and field corrections are
+working. Commit boundaries are not automatically claimed without evidence.
+Manual merge/split, boundary editing, and a dedicated detail experience remain.
+
 ### Build
 
 - grouping engine;
@@ -1848,6 +1883,11 @@ Most meaningful AI-assisted activity is grouped without manual input.
 
 ## Stage D — Actionable Insights
 
+**Current status (2026-07-30): initial implementation.** Evidence-backed rules
+cover repeated connected context, high-token/no-change activity, broad scope,
+and missing validation. Rework cycles, stale context, richer work splitting,
+controlled model comparison, and weekly reports remain.
+
 ### Build
 
 - repeated-context detection;
@@ -1865,6 +1905,10 @@ Every insight contains evidence and a concrete recommended action.
 ---
 
 ## Stage E — Organization Alpha
+
+**Current status (2026-07-30): not started.** This stage requires a deployed,
+tenant-isolated backend and design-partner validation; it is not represented by
+placeholder local screens.
 
 ### Build
 
@@ -1886,6 +1930,8 @@ Three to five design-partner organizations use TokenOps for several weeks.
 
 ## Stage F — Organization Beta
 
+**Current status (2026-07-30): not started.**
+
 ### Build
 
 - billing;
@@ -1906,6 +1952,8 @@ Organizations can onboard without direct engineering intervention.
 ---
 
 ## Stage G — Enterprise Readiness
+
+**Current status (2026-07-30): not started.**
 
 ### Build
 

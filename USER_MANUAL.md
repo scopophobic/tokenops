@@ -11,7 +11,7 @@ It reads:
 - OpenCode logs from `~/.local/share/opencode` and `~/.local/state/opencode`
 - local Git state
 - local quality command results
-- code graph snapshots from Cognee or the built-in Python AST fallback
+- code-structure snapshots from the built-in Python AST backend
 
 It does not upload raw prompts or source code for the core dashboard.
 
@@ -38,7 +38,7 @@ tokenops dashboard
 Open:
 
 ```text
-http://127.0.0.1:3000
+http://127.0.0.1:3000/dashboard
 ```
 
 ## Recommended Workflow
@@ -102,9 +102,9 @@ It tracks:
 
 Low workflow confidence means TokenOps needs better scoring windows, quality checks, or richer logs.
 
-### Cognee Intelligence Layer
+### Optional Cognee Adapter
 
-Cognee is used as the code graph intelligence layer.
+Cognee is not required for TokenOps. The built-in Python AST scanner is the default code-structure backend. Cognee remains an optional experimental adapter for hackathon compatibility and future memory experiments.
 
 TokenOps uses it to:
 
@@ -120,7 +120,7 @@ Why this matters:
 - Cognee-style graph intelligence shows what code structure changed.
 - TokenOps uses that graph to make AI coding work inspectable and evidence-backed.
 
-In the current demo, Cognee is useful because it gives the product a real technical backbone: code intelligence, snapshot comparison, graph evidence, and a path to Cognee Cloud publishing.
+The snapshot comparison, attribution, storage, and scoring logic belong to TokenOps and work without Cognee. Do not present Cognee as the product's technical backbone unless a concrete recall or semantic-memory workflow is implemented.
 
 ### Graph Evidence
 

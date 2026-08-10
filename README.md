@@ -1,6 +1,8 @@
 # tokenops
 
-TokenOps is a local-first AI coding efficiency tracker. It reads coding-agent JSONL logs, compares token usage with structural code changes, and serves a dashboard from your machine.
+TokenOps is local-first AI engineering observability that connects coding-agent usage to the work developers actually complete. It groups captured activity into inspectable work units, relates usage to engineering output, validation and delivery evidence, and keeps uncertain attribution explicitly uncertain.
+
+The main dashboard does not present a universal productivity or efficiency score. It reports observed facts, labels inferences and estimates, and withholds comparisons when the available evidence is too weak.
 
 ## What works in this MVP
 
@@ -9,21 +11,25 @@ TokenOps is a local-first AI coding efficiency tracker. It reads coding-agent JS
 - OpenCode SQLite and prompt-history ingestion from `~/.local/share/opencode` and `~/.local/state/opencode`
 - Local SQLite storage under `~/.tokenops`
 - Python AST snapshots for functions, classes, modules, interfaces, and route-like API endpoints
-- Optional Cognee AST backend with Python AST fallback
+- Built-in Python AST backend with an optional experimental Cognee adapter
 - Baseline snapshots at `init`, so existing code is not counted as newly shipped work
 - Session scoring with token usage, added/modified graph delta, semantic churn, and snapshot-window metadata
 - Model efficiency comparison with confidence labels across scored Claude, Codex, and OpenCode sessions
-- Developer productivity estimate with component breakdown and confidence label
+- Experimental workflow estimate with component breakdown and confidence label
 - Local quality check recording with `tokenops quality`
 - Git working-tree signals for changed files, line churn, tests/docs/source split, and recent commits
 - Project-aware ingest filtering using session `cwd` when available
+- Persistent multi-project registry with all-project collection and watching
+- Git/working-tree evidence with branch, commit, change type, and file hashes
+- Automatic work units and evidence-backed, confidence-labelled actions
+- Local privacy modes, retention purge, project export, and project deletion
 - Local FastAPI dashboard at `localhost:3000`
 - Dashboard provider health for Claude, Codex, and OpenCode logs
 - Local profile platform route at `localhost:3000/u/<username>`
 - Optional Gemini-powered dashboard suggestions when `GEMINI_API_KEY` or `GOOGLE_API_KEY` is set or present in `.env`
 - Redacted static profile export with no prompts or source code
 
-Cognee is supported as an optional schema-backed AST layer, and the built-in Python AST scanner remains the reliable fallback.
+The built-in Python AST scanner is the default and source of truth. Cognee is retained only as an optional experimental adapter and is not required for scoring.
 LLM features use Gemini Flash by default because this product needs cheap, low-latency insight generation.
 
 ## Install for local development
@@ -35,6 +41,12 @@ pip install -e .
 ```
 
 ## Quickstart
+
+Detect a project, available providers, languages, and validation commands:
+
+```bash
+tokenops setup /path/to/project
+```
 
 Initialize TokenOps for a project:
 
@@ -52,6 +64,13 @@ Ingest logs once:
 
 ```bash
 tokenops ingest
+```
+
+Collect all registered projects once, or keep them monitored:
+
+```bash
+tokenops collect
+tokenops watch
 ```
 
 Use strict project matching when reading global provider logs:
@@ -121,7 +140,8 @@ Open the dashboard:
 tokenops dashboard
 ```
 
-Then visit `http://127.0.0.1:3000`.
+Then visit `http://127.0.0.1:3000` for the project landing page or
+`http://127.0.0.1:3000/dashboard` for the local metrics dashboard.
 
 The dashboard is served as a React frontend from `tokenops/static_dashboard`. The editable Vite source lives in `frontend/`:
 
@@ -180,7 +200,7 @@ pip install -e ".[cognee]"
 export TOKENOPS_AST_BACKEND=auto
 ```
 
-Use `TOKENOPS_AST_BACKEND=python` to force the built-in Python AST scanner, or `TOKENOPS_AST_BACKEND=cognee` to require Cognee output.
+Python AST is the default. Use `TOKENOPS_AST_BACKEND=auto` to opt into Cognee when installed, or `TOKENOPS_AST_BACKEND=cognee` to require Cognee output.
 With Cognee 1.2.x, TokenOps uses Cognee's code graph entity schema locally; deeper LLM-backed graph extraction can be added later if needed.
 
 Check the active graph backend:
@@ -198,7 +218,7 @@ tokenops cognee
 tokenops cognee-push --dataset main_dataset --mode preserve
 ```
 
-Local Cognee powers TokenOps scoring and graph deltas. Cognee Cloud is used as the remote publishing/sync target once those credentials are configured.
+Cognee is not required by the local scoring and graph-delta path. Cloud publishing remains experimental and separate from the core product.
 
 Export a public-safe profile:
 
@@ -231,7 +251,7 @@ Node weights:
 ```
 
 Semantic churn is a v1 heuristic based on repeated consecutive prompts touching the same referenced file or file-like prompt token.
-When scoring a batch, TokenOps compares the latest stored code graph snapshot with the current project graph, stores the before/after snapshot ids on each score, and assigns added or modified code nodes to the unscored session with the strongest referenced-file or prompt match. Latest-session fallback is used only for unmatched changes.
+When scoring a batch, TokenOps compares the latest stored code graph snapshot with the current project graph, stores the before/after snapshot ids on each score, and assigns added or modified code nodes to the unscored session with the strongest referenced-file or prompt match. Unmatched changes remain explicitly unattributed.
 
 ## Dashboard API
 
@@ -242,6 +262,16 @@ When scoring a batch, TokenOps compares the latest stored code graph snapshot wi
 - `GET /api/profile`
 - `GET /api/cognee`
 - `GET /api/identity`
+- `GET /api/projects`
+- `GET /api/parser-health`
+- `GET /api/timeline`
+- `GET /api/evidence`
+- `GET /api/work-units`
+- `PATCH /api/work-units/{id}`
+- `GET /api/insights`
+- `GET /api/model-outcomes`
+- `GET /api/privacy`
+- `PUT /api/privacy`
 - `GET /api/providers`
 - `GET /api/sessions`
 - `GET /api/scores`

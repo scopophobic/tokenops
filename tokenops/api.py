@@ -5,11 +5,11 @@ import html
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from fastapi import Body, FastAPI
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import Body, FastAPI, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ast_graph, db
+from . import ast_graph, db, observability
 from .config import read_config
 from .cognee_adapter import status as cognee_status
 from .identity import current_identity
@@ -173,6 +173,96 @@ def create_app() -> FastAPI:
     def projects() -> list[dict]:
         with con() as connection:
             return db.list_projects(connection)
+
+    @app.get("/api/v2/product")
+    def product(
+        scope: str | None = None,
+        period: str = "7d",
+        start: str | None = None,
+        end: str | None = None,
+    ) -> dict:
+        try:
+            with con() as connection:
+                return observability.product_view(
+                    connection,
+                    active_project_id=project_id,
+                    scope=scope,
+                    period=period,
+                    start=start,
+                    end=end,
+                )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/v2/work-units/{work_unit_id}")
+    def work_unit_detail(work_unit_id: int) -> dict:
+        with con() as connection:
+            detail = observability.work_unit_detail(connection, work_unit_id)
+        if detail is None:
+            raise HTTPException(status_code=404, detail="Work unit not found.")
+        return detail
+
+    @app.patch("/api/v2/work-units/{work_unit_id}")
+    def correct_work_unit(work_unit_id: int, payload: dict = Body(...)) -> dict:
+        with con() as connection:
+            row = connection.execute(
+                "select project_id from work_units where id = ?", (work_unit_id,)
+            ).fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Work unit not found.")
+            updated = db.update_work_unit(
+                connection, int(row["project_id"]), work_unit_id, payload
+            )
+            detail = observability.work_unit_detail(connection, work_unit_id)
+        return {"updated": updated, "work_unit": detail}
+
+    @app.put("/api/v2/insights/{insight_id}/state")
+    def update_insight_state(insight_id: int, payload: dict = Body(...)) -> dict:
+        state = str(payload.get("state") or "")
+        with con() as connection:
+            row = connection.execute(
+                "select project_id from insights where id = ?", (insight_id,)
+            ).fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Insight not found.")
+            try:
+                result = db.set_insight_feedback(
+                    connection,
+                    int(row["project_id"]),
+                    insight_id,
+                    state,
+                    str(payload.get("reason") or ""),
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return result or {}
+
+    @app.put("/api/v2/projects/{target_project_id}/settings")
+    def update_project_settings(target_project_id: int, payload: dict = Body(...)) -> dict:
+        mode = payload.get("mode")
+        retention = payload.get("retention_days")
+        if mode not in {None, "local_full", "strict_metadata"}:
+            raise HTTPException(status_code=400, detail="Unsupported privacy mode.")
+        if retention is not None and (not isinstance(retention, int) or retention < 0):
+            raise HTTPException(status_code=400, detail="Retention days must be a non-negative integer or null.")
+        changes = {key: value for key, value in payload.items() if key in {"mode", "retention_days"}}
+        with con() as connection:
+            if not connection.execute("select id from projects where id = ?", (target_project_id,)).fetchone():
+                raise HTTPException(status_code=404, detail="Project not found.")
+            settings = db.update_project_settings(connection, target_project_id, changes)
+            applied = db.apply_privacy_policy(connection, target_project_id, settings)
+        return {"settings": settings, "applied": applied}
+
+    @app.get("/api/v2/projects/{target_project_id}/export")
+    def export_project_data(target_project_id: int) -> JSONResponse:
+        with con() as connection:
+            if not connection.execute("select id from projects where id = ?", (target_project_id,)).fetchone():
+                raise HTTPException(status_code=404, detail="Project not found.")
+            payload = db.export_project_data(connection, target_project_id)
+        return JSONResponse(
+            payload,
+            headers={"Content-Disposition": f'attachment; filename="tokenops-project-{target_project_id}.json"'},
+        )
 
     @app.get("/api/parser-health")
     def parser_health() -> list[dict]:

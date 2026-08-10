@@ -37,7 +37,9 @@ def _build(group: list[dict[str, Any]], branch: str, commit: str) -> dict[str, A
         "generated_title": title,
         "started_at": str(group[0].get("timestamp") or ""),
         "ended_at": str(group[-1].get("timestamp") or ""),
-        "status": "completed" if commit else "in_progress",
+        # A commit is observable delivery evidence. Its absence does not prove
+        # that work is still active, so the automatic state stays unknown.
+        "status": "completed" if commit else "unknown",
         "grouping_confidence": confidence,
         "branch_name": branch,
         "commit_sha": commit,

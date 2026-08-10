@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="TokenOps is local-first observability for AI-assisted engineering. Inspect coding-agent token usage, nearby development activity, validation, and data quality.">
+  <meta name="description" content="TokenOps connects AI coding activity to completed work, validation, delivery, cost, and rework—locally, with inspectable evidence.">
   <meta name="theme-color" content="#11120f">
-  <meta property="og:title" content="TokenOps — See where your coding-agent tokens go">
-  <meta property="og:description" content="Local-first AI coding observability built for developers who want evidence, not vanity metrics.">
+  <meta property="og:title" content="TokenOps — See which AI sessions become maintainable software">
+  <meta property="og:description" content="AI engineering observability that connects coding-agent usage to the work developers actually complete.">
   <title>TokenOps — AI coding observability, on your machine</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -360,8 +360,8 @@
   <main>
     <section class="hero wrap">
       <div class="eyebrow"><span class="pulse"></span> Local-first AI coding observability</div>
-      <h1>See where your coding-agent <em>tokens go.</em></h1>
-      <p class="hero-copy">TokenOps brings local AI usage, nearby file and structural changes, attribution confidence, and recorded validation into one inspectable view. Exact, estimated, and unknown data stay clearly separated.</p>
+      <h1>See which AI coding sessions become <em>maintainable software.</em></h1>
+      <p class="hero-copy">TokenOps connects AI usage with repositories, work units, file changes, commands, validation, commits, cost, and rework—without requiring manual task tracking.</p>
       <div class="hero-actions">
         <a class="button primary" href="/dashboard">Explore the dashboard <span aria-hidden="true">→</span></a>
         <a class="button" href="https://github.com/scopophobic/tokenops/archive/refs/heads/main.zip">Download source <span aria-hidden="true">↓</span></a>
@@ -376,12 +376,13 @@
               <div class="side-brand"><span class="mini-mark">ϟ</span> TokenOps</div>
               <div class="side-label">WORKSPACE</div>
               <div class="side-item active"><i class="side-icon"></i> Overview</div>
-              <div class="side-item"><i class="side-icon"></i> Token usage</div>
-              <div class="side-item"><i class="side-icon"></i> Code graph</div>
-              <div class="side-item"><i class="side-icon"></i> Model choice</div>
+              <div class="side-item"><i class="side-icon"></i> Work</div>
+              <div class="side-item"><i class="side-icon"></i> Insights</div>
+              <div class="side-item"><i class="side-icon"></i> Usage</div>
+              <div class="side-item"><i class="side-icon"></i> Models</div>
               <div class="side-label">SYSTEM</div>
-              <div class="side-item"><i class="side-icon"></i> Providers</div>
-              <div class="side-item"><i class="side-icon"></i> Quality</div>
+              <div class="side-item"><i class="side-icon"></i> Data Health</div>
+              <div class="side-item"><i class="side-icon"></i> Settings</div>
             </aside>
             <div class="dash-main">
               <div class="dash-head">
@@ -389,14 +390,14 @@
                 <div class="live"><span class="pulse"></span> LIVE</div>
               </div>
               <div class="metric-grid">
-                <div class="metric-card"><div class="metric-label">Observed tokens</div><div class="metric-value">1.2m</div><div class="metric-sub">across 43 sessions</div></div>
-                <div class="metric-card"><div class="metric-label">Exact usage</div><div class="metric-value">82%</div><div class="metric-sub">provider or token fields</div></div>
-                <div class="metric-card"><div class="metric-label">Attribution</div><div class="metric-value">76%</div><div class="metric-sub">matched structural changes</div></div>
-                <div class="metric-card"><div class="metric-label">Validation</div><div class="metric-value">9/12</div><div class="metric-sub">recorded checks passed</div></div>
+                <div class="metric-card"><div class="metric-label">Completed work</div><div class="metric-value">6/8</div><div class="metric-sub">observed or confirmed outcomes</div></div>
+                <div class="metric-card"><div class="metric-label">Validated work</div><div class="metric-value">5/6</div><div class="metric-sub">current checks passed</div></div>
+                <div class="metric-card"><div class="metric-label">Delivery movement</div><div class="metric-value">18%</div><div class="metric-sub">shorter than personal baseline</div></div>
+                <div class="metric-card"><div class="metric-label">Usage / validated unit</div><div class="metric-value">184k</div><div class="metric-sub">tokens with visible provenance</div></div>
               </div>
               <div class="charts">
                 <div class="chart-card">
-                  <div class="chart-top"><span>EFFICIENCY TREND</span><span>LAST 30 SESSIONS</span></div>
+                  <div class="chart-top"><span>COMPLETED + VALIDATED WORK</span><span>LAST 30 DAYS</span></div>
                   <svg class="chart" viewBox="0 0 500 150" preserveAspectRatio="none" aria-hidden="true">
                     <defs><linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9f66f" stop-opacity=".19"/><stop offset="1" stop-color="#c9f66f" stop-opacity="0"/></linearGradient></defs>
                     <path class="chart-grid" d="M0 25H500M0 75H500M0 125H500"/>
@@ -405,11 +406,11 @@
                   </svg>
                 </div>
                 <div class="chart-card">
-                  <div class="chart-top"><span>MODEL EFFICIENCY</span><span>EVIDENCE / TOKEN</span></div>
+                  <div class="chart-top"><span>DATA QUALITY</span><span>EVIDENCE COVERAGE</span></div>
                   <div class="model-list">
-                    <div class="model-row"><span>Claude</span><div class="model-track"><div class="model-fill" style="width:91%"></div></div><span>91</span></div>
-                    <div class="model-row"><span>Codex</span><div class="model-track"><div class="model-fill"></div></div><span>78</span></div>
-                    <div class="model-row"><span>OpenCode</span><div class="model-track"><div class="model-fill"></div></div><span>54</span></div>
+                    <div class="model-row"><span>Exact usage</span><div class="model-track"><div class="model-fill" style="width:82%"></div></div><span>82%</span></div>
+                    <div class="model-row"><span>Direct attribution</span><div class="model-track"><div class="model-fill"></div></div><span>64%</span></div>
+                    <div class="model-row"><span>Current validation</span><div class="model-track"><div class="model-fill"></div></div><span>63%</span></div>
                   </div>
                 </div>
               </div>
@@ -460,7 +461,7 @@
         <div class="sticky-copy reveal">
           <div class="section-kicker">How it works</div>
           <h2>Quietly useful. Deeply inspectable.</h2>
-          <p class="section-intro">No invasive editor plugin and no new behavior to learn. TokenOps observes local logs, maps them to your codebase, and explains every score.</p>
+          <p class="section-intro">No invasive editor plugin and no new behavior to learn. TokenOps observes local logs, maps them to work units, and lets you inspect the evidence behind every conclusion.</p>
         </div>
         <div class="workflow-list reveal">
           <article class="workflow-step"><span class="step-num">01</span><div><h3>Connect a project</h3><p>Initialize once. TokenOps discovers supported agent logs and creates a baseline snapshot of your existing code.</p><span class="code-chip">tokenops init ./my-project</span></div></article>
@@ -503,7 +504,7 @@
     </section>
 
     <section class="final-cta wrap reveal">
-      <div class="eyebrow"><span class="pulse"></span> Make AI work accountable</div>
+      <div class="eyebrow"><span class="pulse"></span> Make AI-assisted work inspectable</div>
       <h2>Stop counting tokens.<br><span class="lime">Start understanding them.</span></h2>
       <p>Inspect the relationship between observed AI usage and nearby development activity—with missing evidence left visible.</p>
       <div class="hero-actions"><a class="button primary" href="/dashboard">Explore TokenOps <span aria-hidden="true">→</span></a><a class="button" href="https://github.com/scopophobic/tokenops" target="_blank" rel="noreferrer">Star on GitHub ☆</a></div>

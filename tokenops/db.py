@@ -124,6 +124,18 @@ create table if not exists work_unit_sessions (
   primary key(work_unit_id, session_id)
 );
 
+create table if not exists work_unit_corrections (
+  id integer primary key autoincrement,
+  project_id integer not null,
+  work_unit_id integer not null,
+  correction_type text not null default 'field_update',
+  changes_json text not null default '{}',
+  reason text not null default '',
+  created_at text not null default current_timestamp,
+  foreign key(project_id) references projects(id),
+  foreign key(work_unit_id) references work_units(id)
+);
+
 create table if not exists insights (
   id integer primary key autoincrement, project_id integer not null,
   work_unit_id integer, insight_type text not null, title text not null,
@@ -131,6 +143,18 @@ create table if not exists insights (
   confidence text not null, created_at text not null default current_timestamp,
   unique(project_id, work_unit_id, insight_type),
   foreign key(project_id) references projects(id)
+);
+
+create table if not exists insight_feedback (
+  id integer primary key autoincrement,
+  project_id integer not null,
+  insight_id integer not null,
+  state text not null,
+  reason text not null default '',
+  created_at text not null default current_timestamp,
+  unique(project_id, insight_id),
+  foreign key(project_id) references projects(id),
+  foreign key(insight_id) references insights(id)
 );
 
 create table if not exists nodes (
@@ -305,7 +329,7 @@ def find_project(con: sqlite3.Connection, identifier: str | Path) -> dict[str, A
 def remove_project(con: sqlite3.Connection, project_id: int) -> bool:
     before = con.total_changes
     con.execute("delete from work_unit_sessions where work_unit_id in (select id from work_units where project_id = ?)", (project_id,))
-    for table in ("insights", "work_units", "file_changes", "git_events", "raw_events", "provider_parsers", "attributions", "quality_checks", "intents", "scores", "nodes", "snapshots", "sessions"):
+    for table in ("insight_feedback", "work_unit_corrections", "insights", "work_units", "file_changes", "git_events", "raw_events", "provider_parsers", "attributions", "quality_checks", "intents", "scores", "nodes", "snapshots", "sessions"):
         con.execute(f"delete from {table} where project_id = ?", (project_id,))
     con.execute("delete from projects where id = ?", (project_id,))
     con.commit()
@@ -490,26 +514,57 @@ def repository_evidence(con: sqlite3.Connection, project_id: int, limit: int = 1
 def rebuild_work_units(
     con: sqlite3.Connection, project_id: int, units: list[dict[str, Any]]
 ) -> int:
-    con.execute("delete from insights where project_id = ?", (project_id,))
-    con.execute("delete from work_unit_sessions where work_unit_id in (select id from work_units where project_id = ? and user_corrected = 0)", (project_id,))
-    con.execute("delete from work_units where project_id = ? and user_corrected = 0", (project_id,))
-    for unit in units:
-        cursor = con.execute(
+    existing = {
+        (row["started_at"], row["ended_at"], row["generated_title"]): int(row["id"])
+        for row in con.execute(
             """
-            insert into work_units
-            (project_id, generated_title, started_at, ended_at, status, grouping_confidence,
-             branch_name, commit_sha, task_type, outcome, source)
-            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'automatic')
+            select id, started_at, ended_at, generated_title
+            from work_units where project_id = ? and user_corrected = 0
             """,
-            (project_id, unit["generated_title"], unit["started_at"], unit["ended_at"], unit["status"],
-             unit["grouping_confidence"], unit.get("branch_name", ""), unit.get("commit_sha", ""),
-             unit.get("task_type", "other"), unit.get("outcome", "unknown")),
-        )
-        work_unit_id = int(cursor.lastrowid)
+            (project_id,),
+        ).fetchall()
+    }
+    retained_ids: set[int] = set()
+    for unit in units:
+        signature = (unit["started_at"], unit["ended_at"], unit["generated_title"])
+        work_unit_id = existing.get(signature)
+        if work_unit_id is None:
+            cursor = con.execute(
+                """
+                insert into work_units
+                (project_id, generated_title, started_at, ended_at, status, grouping_confidence,
+                 branch_name, commit_sha, task_type, outcome, source)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'automatic')
+                """,
+                (project_id, unit["generated_title"], unit["started_at"], unit["ended_at"], unit["status"],
+                 unit["grouping_confidence"], unit.get("branch_name", ""), unit.get("commit_sha", ""),
+                 unit.get("task_type", "other"), unit.get("outcome", "unknown")),
+            )
+            work_unit_id = int(cursor.lastrowid)
+        else:
+            con.execute(
+                """
+                update work_units set status = ?, grouping_confidence = ?, branch_name = ?,
+                  commit_sha = ?, task_type = ?, outcome = ?
+                where id = ? and project_id = ?
+                """,
+                (unit["status"], unit["grouping_confidence"], unit.get("branch_name", ""),
+                 unit.get("commit_sha", ""), unit.get("task_type", "other"),
+                 unit.get("outcome", "unknown"), work_unit_id, project_id),
+            )
+            con.execute("delete from work_unit_sessions where work_unit_id = ?", (work_unit_id,))
+        retained_ids.add(work_unit_id)
         con.executemany(
             "insert or ignore into work_unit_sessions (work_unit_id, session_id) values (?, ?)",
             [(work_unit_id, session_id) for session_id in unit["session_ids"]],
         )
+    obsolete = [work_unit_id for work_unit_id in existing.values() if work_unit_id not in retained_ids]
+    if obsolete:
+        placeholders = ",".join("?" for _ in obsolete)
+        con.execute(f"delete from insight_feedback where insight_id in (select id from insights where work_unit_id in ({placeholders}))", obsolete)
+        con.execute(f"delete from insights where work_unit_id in ({placeholders})", obsolete)
+        con.execute(f"delete from work_unit_sessions where work_unit_id in ({placeholders})", obsolete)
+        con.execute(f"delete from work_units where id in ({placeholders})", obsolete)
     con.commit()
     return len(units)
 
@@ -558,9 +613,17 @@ def list_work_units(con: sqlite3.Connection, project_id: int) -> list[dict[str, 
 
 
 def update_work_unit(con: sqlite3.Connection, project_id: int, work_unit_id: int, changes: dict[str, Any]) -> dict[str, Any] | None:
-    allowed = {"generated_title", "status", "task_type", "outcome"}
+    allowed = {"generated_title", "status", "task_type", "outcome", "started_at", "ended_at"}
     selected = {key: str(value) for key, value in changes.items() if key in allowed and value is not None}
     if selected:
+        con.execute(
+            """
+            insert into work_unit_corrections
+            (project_id, work_unit_id, correction_type, changes_json, reason)
+            values (?, ?, 'field_update', ?, ?)
+            """,
+            (project_id, work_unit_id, json.dumps(selected, separators=(",", ":")), str(changes.get("reason") or "")),
+        )
         assignments = ", ".join(f"{key} = ?" for key in selected)
         con.execute(
             f"update work_units set {assignments}, user_corrected = 1, source = 'user' where id = ? and project_id = ?",
@@ -571,25 +634,93 @@ def update_work_unit(con: sqlite3.Connection, project_id: int, work_unit_id: int
     return dict(row) if row else None
 
 
-def replace_insights(con: sqlite3.Connection, project_id: int, rows: list[dict[str, Any]]) -> int:
-    con.execute("delete from insights where project_id = ?", (project_id,))
-    con.executemany(
+def work_unit_corrections(con: sqlite3.Connection, project_id: int, work_unit_id: int) -> list[dict[str, Any]]:
+    rows = con.execute(
         """
-        insert into insights
-        (project_id, work_unit_id, insight_type, title, evidence, why_it_matters, recommendation, confidence)
-        values (?, ?, ?, ?, ?, ?, ?, ?)
+        select id, correction_type, changes_json, reason, created_at
+        from work_unit_corrections
+        where project_id = ? and work_unit_id = ?
+        order by created_at, id
         """,
-        [(project_id, row.get("work_unit_id"), row["insight_type"], row["title"], row["evidence"],
-          row["why_it_matters"], row["recommendation"], row["confidence"]) for row in rows],
-    )
+        (project_id, work_unit_id),
+    ).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["changes"] = json.loads(item.pop("changes_json") or "{}")
+        result.append(item)
+    return result
+
+
+def replace_insights(con: sqlite3.Connection, project_id: int, rows: list[dict[str, Any]]) -> int:
+    feedback = {
+        (row["work_unit_id"], row["insight_type"]): (row["state"], row["reason"])
+        for row in con.execute(
+            """
+            select i.work_unit_id, i.insight_type, f.state, f.reason
+            from insight_feedback f join insights i on i.id = f.insight_id
+            where i.project_id = ?
+            """,
+            (project_id,),
+        ).fetchall()
+    }
+    con.execute("delete from insight_feedback where project_id = ?", (project_id,))
+    con.execute("delete from insights where project_id = ?", (project_id,))
+    for row in rows:
+        cursor = con.execute(
+            """
+            insert into insights
+            (project_id, work_unit_id, insight_type, title, evidence, why_it_matters, recommendation, confidence)
+            values (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (project_id, row.get("work_unit_id"), row["insight_type"], row["title"], row["evidence"],
+             row["why_it_matters"], row["recommendation"], row["confidence"]),
+        )
+        prior = feedback.get((row.get("work_unit_id"), row["insight_type"]))
+        if prior:
+            con.execute(
+                "insert into insight_feedback (project_id, insight_id, state, reason) values (?, ?, ?, ?)",
+                (project_id, int(cursor.lastrowid), prior[0], prior[1]),
+            )
     con.commit()
     return len(rows)
 
 
 def list_insights(con: sqlite3.Connection, project_id: int) -> list[dict[str, Any]]:
     return [dict(row) for row in con.execute(
-        "select * from insights where project_id = ? order by created_at desc, id desc", (project_id,)
+        """
+        select i.*, coalesce(f.state, 'open') feedback_state, coalesce(f.reason, '') feedback_reason
+        from insights i left join insight_feedback f
+          on f.project_id = i.project_id and f.insight_id = i.id
+        where i.project_id = ? order by i.created_at desc, i.id desc
+        """, (project_id,)
     ).fetchall()]
+
+
+def set_insight_feedback(
+    con: sqlite3.Connection, project_id: int, insight_id: int, state: str, reason: str = ""
+) -> dict[str, Any] | None:
+    if state not in {"open", "resolved", "dismissed"}:
+        raise ValueError("Insight state must be open, resolved, or dismissed.")
+    exists = con.execute(
+        "select id from insights where id = ? and project_id = ?", (insight_id, project_id)
+    ).fetchone()
+    if not exists:
+        return None
+    con.execute(
+        """
+        insert into insight_feedback (project_id, insight_id, state, reason)
+        values (?, ?, ?, ?)
+        on conflict(project_id, insight_id) do update set
+          state = excluded.state, reason = excluded.reason, created_at = current_timestamp
+        """,
+        (project_id, insight_id, state, reason),
+    )
+    con.commit()
+    return dict(con.execute(
+        "select * from insight_feedback where project_id = ? and insight_id = ?",
+        (project_id, insight_id),
+    ).fetchone())
 
 
 def model_outcomes(con: sqlite3.Connection, project_id: int) -> list[dict[str, Any]]:
@@ -656,7 +787,8 @@ def apply_privacy_policy(con: sqlite3.Connection, project_id: int, settings: dic
 def export_project_data(con: sqlite3.Connection, project_id: int) -> dict[str, Any]:
     project = con.execute("select * from projects where id = ?", (project_id,)).fetchone()
     tables = ("sessions", "raw_events", "provider_parsers", "git_events", "file_changes", "snapshots",
-              "scores", "intents", "attributions", "quality_checks", "work_units", "insights")
+              "scores", "intents", "attributions", "quality_checks", "work_units",
+              "work_unit_corrections", "insights", "insight_feedback")
     payload: dict[str, Any] = {"schema_version": 2, "exported_at": datetime.now(timezone.utc).isoformat(),
                                "project": dict(project) if project else None}
     for table in tables:
@@ -923,10 +1055,10 @@ def reset_project_state(con: sqlite3.Connection) -> None:
 
 def clear_derived_state(con: sqlite3.Connection, *, project_id: int | None = None) -> None:
     if project_id is None:
-        con.executescript("delete from insights; delete from work_unit_sessions; delete from work_units; delete from file_changes; delete from scores; delete from intents; delete from nodes; delete from snapshots;")
+        con.executescript("delete from insight_feedback; delete from work_unit_corrections; delete from insights; delete from work_unit_sessions; delete from work_units; delete from file_changes; delete from scores; delete from intents; delete from nodes; delete from snapshots;")
     else:
         con.execute("delete from work_unit_sessions where work_unit_id in (select id from work_units where project_id = ?)", (project_id,))
-        for table in ("insights", "work_units", "file_changes", "scores", "intents", "nodes", "snapshots", "attributions"):
+        for table in ("insight_feedback", "work_unit_corrections", "insights", "work_units", "file_changes", "scores", "intents", "nodes", "snapshots", "attributions"):
             con.execute(f"delete from {table} where project_id = ?", (project_id,))
     con.commit()
 
